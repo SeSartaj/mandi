@@ -32,7 +32,7 @@ export default function LanguageSwitcher() {
     <DropdownMenu>
       <CustomTooltip title={t("title")}>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size={"icon"} aria-label={t("title")}>
+          <Button variant="outline" size="icon" className="size-8" aria-label={t("title")}>
             <TfiWorld className="text-foreground" />
           </Button>
         </DropdownMenuTrigger>

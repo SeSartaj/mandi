@@ -20,10 +20,8 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import EstablishmentForm from "@/features/establishments/EstablishmentForm";
 import EstablishmentMappings from "@/features/establishments/EstablishmentMappings";
-import {
-  formatAddress1,
-  type AddressFieldValue,
-} from "@/features/establishments/address";
+import SubmissionComparison from "@/features/submissions/SubmissionComparison";
+import { formatAddress1, type AddressFieldValue } from "@/features/establishments/address";
 import { useApiQuery } from "@/features/shared/api";
 import { choiceLabel, localizeAddress } from "@/features/shared/labels";
 import type { Establishment, Submission, SubmissionGroup } from "@/lib/api";
@@ -120,9 +118,7 @@ export default function EstablishmentDetailPage() {
     `/establishments/${id}/sources/licensing/`,
     {},
     {
-      enabled:
-        Boolean(licensingLink) &&
-        permissions.includes("establishments.view_sourcelink"),
+      enabled: Boolean(licensingLink) && permissions.includes("establishments.view_sourcelink"),
     },
   );
   const surveyLink = data.data?.source_links.find((link) => link.source === "survey");
@@ -131,9 +127,7 @@ export default function EstablishmentDetailPage() {
     `/establishments/${id}/sources/survey/`,
     {},
     {
-      enabled:
-        Boolean(surveyLink) &&
-        permissions.includes("establishments.view_sourcelink"),
+      enabled: Boolean(surveyLink) && permissions.includes("establishments.view_sourcelink"),
     },
   );
   const groups = useApiQuery<SubmissionGroup[]>(
@@ -147,7 +141,8 @@ export default function EstablishmentDetailPage() {
       notify.error(t("Could not complete the action."), {
         description: errorMessage(error),
       }),
-    onSettled: () => client.invalidateQueries({ queryKey: ["establishment-submission-groups", id] }),
+    onSettled: () =>
+      client.invalidateQueries({ queryKey: ["establishment-submission-groups", id] }),
   });
 
   useEffect(() => {
@@ -195,11 +190,13 @@ export default function EstablishmentDetailPage() {
   return (
     <div className="establishment-profile mx-auto w-full max-w-6xl space-y-6">
       <div className="print-only print-profile-head">
-        <p className="print-brand">Afghanistan Food and Drug Authority · Monitoring &amp; inspection</p>
+        <p className="print-brand">
+          Afghanistan Food and Drug Authority · Monitoring &amp; inspection
+        </p>
         <h1>{establishment.name}</h1>
         <p>{profileSubtitle}</p>
       </div>
-      <div className="print:hidden sticky top-0 z-40">
+      <div className="sticky top-0 z-40 print:hidden">
         <PageSection
           className="!py-0"
           title={establishment.name}
@@ -247,11 +244,15 @@ export default function EstablishmentDetailPage() {
         />
       </div>
 
-      <InspectionStats stats={establishment.inspection_stats} />
-
       <Tabs defaultValue="overview" className="space-y-4">
-        <TabsList className="print:hidden">
+        <TabsList className="h-auto flex-wrap print:hidden">
           <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
+          {licensingLink && permissions.includes("establishments.view_sourcelink") && (
+            <TabsTrigger value="licensing">{t("Licensing")}</TabsTrigger>
+          )}
+          {surveyLink && permissions.includes("establishments.view_sourcelink") && (
+            <TabsTrigger value="survey">{t("Survey")}</TabsTrigger>
+          )}
           <TabsTrigger value="checklists">
             {t("Checklists")}
             {submissionCount ? ` (${submissionCount})` : null}
@@ -259,20 +260,23 @@ export default function EstablishmentDetailPage() {
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
+          <InspectionStats stats={establishment.inspection_stats} />
+
           {location && (
-            <PageSection
-              className="!p-0 overflow-hidden"
-              contentClassName="overflow-hidden !p-0"
-            >
+            <PageSection className="overflow-hidden !p-0" contentClassName="overflow-hidden !p-0">
               <DeferredMap
                 location={location}
                 name={establishment.name}
                 address={establishment.address}
+                kind={establishment.kind}
+                area={locationField("Area") as AddressFieldValue}
               />
             </PageSection>
           )}
+        </TabsContent>
 
-          {licensingLink && permissions.includes("establishments.view_sourcelink") ? (
+        {licensingLink && permissions.includes("establishments.view_sourcelink") && (
+          <TabsContent value="licensing" className="space-y-6">
             <PageSection
               title={t("Licensing details")}
               actions={
@@ -300,14 +304,14 @@ export default function EstablishmentDetailPage() {
                 />
               ) : null}
             </PageSection>
-          ) : null}
+          </TabsContent>
+        )}
 
-          {surveyLink && permissions.includes("establishments.view_sourcelink") ? (
+        {surveyLink && permissions.includes("establishments.view_sourcelink") && (
+          <TabsContent value="survey" className="space-y-6">
             <PageSection
               title={t("Survey details")}
-              description={t(
-                "Registration, ownership, staff and location from Survey.",
-              )}
+              description={t("Registration, ownership, staff and location from Survey.")}
               actions={
                 <Link
                   className="text-link print:hidden"
@@ -328,11 +332,10 @@ export default function EstablishmentDetailPage() {
                 <SourceDetails data={survey.data} stacked showLocationMap={false} />
               ) : null}
             </PageSection>
-          ) : null}
-        </TabsContent>
+          </TabsContent>
+        )}
 
         <TabsContent value="checklists" className="space-y-6">
-
           <PageSection
             title={t("Checklist submissions")}
             description={t(
@@ -375,10 +378,7 @@ export default function EstablishmentDetailPage() {
                     <div className="flex flex-wrap items-end justify-between gap-2">
                       <div>
                         <h3 className="text-base font-semibold">
-                          <Link
-                            className="entity-link"
-                            to={`/checklists/${group.checklist_id}`}
-                          >
+                          <Link className="entity-link" to={`/checklists/${group.checklist_id}`}>
                             {group.checklist_name}
                           </Link>
                         </h3>
@@ -393,12 +393,21 @@ export default function EstablishmentDetailPage() {
                           ) : null}
                         </p>
                       </div>
-                      <Link
-                        className="text-link"
-                        to={`/submissions?checklist_id=${group.checklist_id}&establishment_id=${establishment.id}`}
-                      >
-                        {t("View all submissions")}
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <SubmissionComparison
+                          establishmentId={establishment.id}
+                          checklistId={group.checklist_id}
+                          checklistName={group.checklist_name}
+                          initialSubmissions={group.submissions}
+                          disabled={group.count < 2}
+                        />
+                        <Link
+                          className="text-link"
+                          to={`/submissions?checklist_id=${group.checklist_id}&establishment_id=${establishment.id}`}
+                        >
+                          {t("View all submissions")}
+                        </Link>
+                      </div>
                     </div>
                     <AppTable className="min-w-[520px]">
                       <TableHeader>
@@ -412,14 +421,8 @@ export default function EstablishmentDetailPage() {
                         {group.submissions.map((submission) => (
                           <TableRow key={submission.id}>
                             <TableCell>
-                              <Link
-                                className="entity-link"
-                                to={`/submissions/${submission.id}`}
-                              >
-                                <SystemDateTime
-                                  value={submission.submitted_at}
-                                  includeTime
-                                />
+                              <Link className="entity-link" to={`/submissions/${submission.id}`}>
+                                <SystemDateTime value={submission.submitted_at} includeTime />
                               </Link>
                             </TableCell>
                             <TableCell>

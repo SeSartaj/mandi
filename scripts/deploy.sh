@@ -38,6 +38,15 @@ else
   export SLOT=blue
   [[ "$old_slot" != blue ]] || SLOT=green
   set_slot_release
+  # Verify PostGIS can actually load. Checking only for package availability
+  # misses images where its shared library is incompatible with PostgreSQL.
+  if ! dc exec -T mandi-db psql -U mandi -d mandi -Atc \
+      "SELECT postgis_lib_version()" >/dev/null 2>&1; then
+    echo 'Installing PostGIS in the Mandi database image; backing up data first.'
+    ./scripts/backup.sh --mandi-only
+    dc build --pull mandi-db
+    dc up -d --wait --wait-timeout 180 mandi-db
+  fi
   # Routine Mandi releases do not rebuild or restart Central. Upgrades are
   # explicit because they may need a maintenance window and a database upgrade.
   if [[ "$with_central" == 1 ]]; then

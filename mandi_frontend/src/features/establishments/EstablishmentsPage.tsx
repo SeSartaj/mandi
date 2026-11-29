@@ -24,7 +24,7 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import EstablishmentForm from "@/features/establishments/EstablishmentForm";
 import EstablishmentTypesDialog from "@/features/establishments/EstablishmentTypesDialog";
 import { useApiQuery } from "@/features/shared/api";
-import { choiceLabel, pageCount } from "@/features/shared/labels";
+import { establishmentKindPluralLabel, pageCount } from "@/features/shared/labels";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useListParams } from "@/hooks/useListParams";
 import { useTablePageSize } from "@/hooks/useTablePageSize";
@@ -71,8 +71,8 @@ export default function EstablishmentsPage() {
     <div className="space-y-6">
       <PageSection
         headingLevel={1}
-        title={kind ? `${t(choiceLabel(kind))} · ${t("Establishments")}` : t("Establishments")}
-        description={t("Monitoring & inspection registry")}
+        title={kind ? t(establishmentKindPluralLabel(kind)) : t("Establishments")}
+        headerClassName="pb-4"
         actions={
           <div className="flex flex-wrap gap-2">
             <Can permission="establishments.change_establishment">
@@ -112,7 +112,7 @@ export default function EstablishmentsPage() {
                 { value: "__all__", label: t("All types") },
                 ...establishmentKinds.map((value) => ({
                   value,
-                  label: t(choiceLabel(value)),
+                  label: t(establishmentKindPluralLabel(value)),
                 })),
               ]}
             />
@@ -212,7 +212,6 @@ export default function EstablishmentsPage() {
                   <TableHead>{t("Type")}</TableHead>
                   <TableHead>{t("Province")}</TableHead>
                   <TableHead>{t("District")}</TableHead>
-                  <TableHead>{t("Details")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -223,7 +222,7 @@ export default function EstablishmentsPage() {
                         {establishment.name}
                       </Link>
                     </TableCell>
-                    <TableCell>{t(choiceLabel(establishment.kind))}</TableCell>
+                    <TableCell>{t(establishmentKindPluralLabel(establishment.kind))}</TableCell>
                     <TableCell>
                       {locationName(
                         establishment.province_name,
@@ -236,16 +235,11 @@ export default function EstablishmentsPage() {
                         establishment.district_name_local,
                       ) || "—"}
                     </TableCell>
-                    <TableCell>
-                      <Link to={`/establishments/${establishment.id}`} className="text-link">
-                        {t("View")}
-                      </Link>
-                    </TableCell>
                   </TableRow>
                 ))}
                 {rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground py-8 text-center">
+                    <TableCell colSpan={4} className="text-muted-foreground py-8 text-center">
                       {t("No records found.")}
                     </TableCell>
                   </TableRow>

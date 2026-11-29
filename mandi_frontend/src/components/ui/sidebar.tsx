@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import { PanelLeftIcon } from "lucide-react";
+import { PanelLeftIcon, PanelLeftOpenIcon, PanelRightOpenIcon } from "lucide-react";
 
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -250,7 +250,9 @@ function Sidebar({
 
 function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
   const { toggleSidebar } = useSidebar();
+  const locale = useLocale();
   const t = useTranslations("Sidebar");
+  const ExpandIcon = isLTR(locale) ? PanelLeftOpenIcon : PanelRightOpenIcon;
 
   return (
     <Button
@@ -265,7 +267,8 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       }}
       {...props}
     >
-      <PanelLeftIcon />
+      <PanelLeftIcon className="group-data-[collapsible=icon]:group-hover/sidebar-header:hidden" />
+      <ExpandIcon className="hidden group-data-[collapsible=icon]:group-hover/sidebar-header:block" />
       <span className="sr-only">{t("toggle_sidebar")}</span>
     </Button>
   );

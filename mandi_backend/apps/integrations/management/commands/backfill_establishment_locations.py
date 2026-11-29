@@ -33,9 +33,14 @@ class Command(BaseCommand):
                     pk = links.get(record["id"])
                     location = record["details"].get("location")
                     if pk and location:
+                        from django.contrib.gis.geos import Point
+
                         # Match ownership again in case it changed during this request.
                         updated += Establishment.objects.filter(pk=pk, source_links__source=source,
-                            source_links__external_id=record["id"], source_links__is_primary=True).update(**location)
+                            source_links__external_id=record["id"], source_links__is_primary=True).update(
+                                **location,
+                                location=Point(location["longitude"], location["latitude"], srid=4326),
+                            )
                 has_next = page * 100 < len(payload) if isinstance(payload, list) else bool(payload.get("next"))
                 if not has_next:
                     break

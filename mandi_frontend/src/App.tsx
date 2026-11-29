@@ -27,6 +27,9 @@ const EstablishmentDetailPage = lazy(
 );
 const SourceDetailPage = lazy(() => import("@/features/establishments/SourceDetailPage"));
 const EstablishmentsPage = lazy(() => import("@/features/establishments/EstablishmentsPage"));
+const EstablishmentsMapPage = lazy(
+  () => import("@/features/establishments/EstablishmentsMapPage"),
+);
 const ExternalSystemsPage = lazy(
   () => import("@/features/establishments/ExternalSystemsPage"),
 );
@@ -117,6 +120,14 @@ export default function App() {
             element={
               <Can permission="establishments.view_establishment" fallback={<PermissionDenied />}>
                 <EstablishmentsPage />
+              </Can>
+            }
+          />
+          <Route
+            path="/map"
+            element={
+              <Can permission="establishments.view_establishment" fallback={<PermissionDenied />}>
+                <EstablishmentsMapPage />
               </Can>
             }
           />

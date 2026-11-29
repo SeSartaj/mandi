@@ -25,6 +25,7 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useListParams } from "@/hooks/useListParams";
 import { useSystemCalendar } from "@/hooks/use-system-calendar";
 import { useTablePageSize } from "@/hooks/useTablePageSize";
+import SubmissionComparison from "./SubmissionComparison";
 import {
   api,
   errorMessage,
@@ -84,10 +85,9 @@ export default function SubmissionsPage() {
     enabled: Boolean(kind || checklistId),
     queryFn: async () =>
       (
-        await api.get<{ name: string; label: string }[]>(
-          "/integrations/establishment-choices/",
-          { params: { kind, checklist_id: checklistId || undefined } },
-        )
+        await api.get<{ name: string; label: string }[]>("/integrations/establishment-choices/", {
+          params: { kind, checklist_id: checklistId || undefined },
+        })
       ).data,
   });
   const checklists = useApiQuery<Checklist[]>(["checklists"], "/checklists/");
@@ -123,9 +123,7 @@ export default function SubmissionsPage() {
       try {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) {
-          next = parsed.filter(
-            (key): key is string => typeof key === "string" && allowed.has(key),
-          );
+          next = parsed.filter((key): key is string => typeof key === "string" && allowed.has(key));
         }
       } catch {
         next = null;
@@ -168,13 +166,7 @@ export default function SubmissionsPage() {
   const count = submissions.data?.count ?? 0;
   const activeAnswerFilters = Object.keys(answerParams).length;
   const filtersActive = Boolean(
-    search ||
-      kind ||
-      establishmentId ||
-      checklistId ||
-      dateFrom ||
-      dateTo ||
-      activeAnswerFilters,
+    search || kind || establishmentId || checklistId || dateFrom || dateTo || activeAnswerFilters,
   );
 
   const columnOptions = [
@@ -190,9 +182,7 @@ export default function SubmissionsPage() {
     })),
   ];
   const defaultColumns = [...BASE_COLUMNS, ...questionKeys];
-  const columns = visible.filter((key) =>
-    columnOptions.some((option) => option.key === key),
-  );
+  const columns = visible.filter((key) => columnOptions.some((option) => option.key === key));
 
   const applyAnswerFilters = () => {
     const values: Record<string, string> = {};
@@ -231,9 +221,7 @@ export default function SubmissionsPage() {
           <span className="text-muted-foreground">{t("No establishment")}</span>
         );
       case "__kind":
-        return submission.establishment_kind
-          ? t(choiceLabel(submission.establishment_kind))
-          : "—";
+        return submission.establishment_kind ? t(choiceLabel(submission.establishment_kind)) : "—";
       case "__checklist":
         return submission.checklist_name ?? "—";
       case "__form_version":
@@ -243,8 +231,7 @@ export default function SubmissionsPage() {
           <span className="text-muted-foreground">—</span>
         );
       case "__score":
-        return submission.scores?.percent === null ||
-          submission.scores?.percent === undefined ? (
+        return submission.scores?.percent === null || submission.scores?.percent === undefined ? (
           <span className="text-muted-foreground">{t("No score")}</span>
         ) : (
           <Badge variant={scoreVariant(submission.scores.percent)}>
@@ -256,7 +243,6 @@ export default function SubmissionsPage() {
     }
   };
 
-
   return (
     <div className="space-y-6">
       <AppTitle
@@ -267,6 +253,20 @@ export default function SubmissionsPage() {
                 "Each question is a column. Choose columns, filter by answers, or narrow to one establishment.",
               )
             : t("All collected forms. Choose a checklist to show one column per question.")
+        }
+        others={
+          establishmentId && checklistId ? (
+            <SubmissionComparison
+              key={`${establishmentId}:${checklistId}`}
+              establishmentId={establishmentId}
+              checklistId={Number(checklistId)}
+              checklistName={
+                checklists.data?.find((item) => String(item.id) === checklistId)?.name ??
+                t("Checklist")
+              }
+              initialSubmissions={rows}
+            />
+          ) : null
         }
       />
 

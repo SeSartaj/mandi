@@ -12,6 +12,7 @@ import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { Badge } from "@/components/ui/badge";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SubmissionMedia } from "@/features/checklists/SubmissionMedia";
+import SubmissionComparison from "@/features/submissions/SubmissionComparison";
 import { useApiQuery } from "@/features/shared/api";
 import type { SubmissionAnswer, Submission } from "@/lib/api";
 import { errorMessage } from "@/lib/api";
@@ -62,10 +63,7 @@ function groupAnswers(answers: SubmissionAnswer[]): AnswerGroup[] {
 export default function SubmissionDetailPage() {
   const { t } = useTranslation();
   const { id } = useParams();
-  const submission = useApiQuery<Submission>(
-    ["submission", id],
-    `/collection-submissions/${id}/`,
-  );
+  const submission = useApiQuery<Submission>(["submission", id], `/collection-submissions/${id}/`);
 
   const answers = useMemo(() => submission.data?.answers ?? [], [submission.data?.answers]);
   const groups = useMemo(() => groupAnswers(answers), [answers]);
@@ -90,14 +88,6 @@ export default function SubmissionDetailPage() {
 
   return (
     <div className="space-y-6">
-      <Link
-        className="back-link"
-        to={data.checklist_id ? `/checklists/${data.checklist_id}` : "/checklists"}
-      >
-        <ArrowLeft size={16} />
-        {data.checklist_name ?? t("Checklists")}
-      </Link>
-
       <AppTitle
         title={data.establishment_name ?? t("Submission")}
         description={
@@ -113,14 +103,7 @@ export default function SubmissionDetailPage() {
             ) : (
               <span>{t("No establishment")}</span>
             )}
-            {data.form_version ? (
-              <>
-                <span>·</span>
-                <span>
-                  {t("Form version")} <code>{data.form_version}</code>
-                </span>
-              </>
-            ) : null}
+
             {percent !== null && percent !== undefined ? (
               <Badge variant={scoreVariant(percent)}>
                 {percent}%{data.scores?.max ? ` · ${data.scores.score}/${data.scores.max}` : ""}
@@ -131,12 +114,22 @@ export default function SubmissionDetailPage() {
           </span>
         }
         others={
-          data.form_url ? (
-            <a className="text-link" href={data.form_url} target="_blank" rel="noreferrer">
-              <ExternalLink className="size-4" />
-              {t("Open collection service")}
-            </a>
-          ) : null
+          <div className="flex flex-wrap items-center gap-3">
+            {data.establishment_id && data.checklist_id && (
+              <SubmissionComparison
+                establishmentId={data.establishment_id}
+                checklistId={data.checklist_id}
+                checklistName={data.checklist_name ?? t("Checklist")}
+                initialSubmissions={[data]}
+              />
+            )}
+            {data.form_url ? (
+              <a className="text-link" href={data.form_url} target="_blank" rel="noreferrer">
+                <ExternalLink className="size-4" />
+                {t("Open collection service")}
+              </a>
+            ) : null}
+          </div>
         }
       />
 

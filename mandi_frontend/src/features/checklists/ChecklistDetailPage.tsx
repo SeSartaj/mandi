@@ -101,11 +101,6 @@ export default function ChecklistDetailPage() {
 
   return (
     <div className="space-y-6">
-      <Link className="back-link" to="/checklists">
-        <ArrowLeft size={16} />
-        {t("Checklists")}
-      </Link>
-
       <AppTitle
         title={data.name}
         description={
@@ -144,7 +139,6 @@ export default function ChecklistDetailPage() {
 
       <PageSection
         title={t("Submissions")}
-        description={t("Submissions received for this checklist.")}
       >
         <div className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">

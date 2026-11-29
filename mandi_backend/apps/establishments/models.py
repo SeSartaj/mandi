@@ -1,5 +1,7 @@
 import math
 import uuid
+from django.contrib.gis.db.models import PointField
+from django.contrib.gis.geos import Point
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.conf import settings
 from django.db import models
@@ -50,6 +52,9 @@ class Establishment(BaseModel):
         District, null=True, blank=True, on_delete=models.PROTECT, related_name="establishments"
     )
     address = models.TextField(blank=True)
+    location = PointField(srid=4326, geography=True, null=True, blank=True)
+    # Keep the established API/ODK coordinate fields during the migration
+    # window. `location` is authoritative for spatial queries.
     latitude = models.FloatField(null=True, blank=True, validators=[MinValueValidator(-90), MaxValueValidator(90)])
     longitude = models.FloatField(null=True, blank=True, validators=[MinValueValidator(-180), MaxValueValidator(180)])
 
@@ -70,13 +75,35 @@ class Establishment(BaseModel):
     def get_kind_display(self):
         return str(self.kind) if self.kind_id else ""
 
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        tracked = {"location", "latitude", "longitude"}
+        should_sync = update_fields is None or bool(tracked.intersection(update_fields))
+        if should_sync:
+            if update_fields is not None and "location" in update_fields and not ({"latitude", "longitude"} & set(update_fields)):
+                if self.location:
+                    self.latitude, self.longitude = self.location.y, self.location.x
+                else:
+                    self.latitude = self.longitude = None
+                kwargs["update_fields"] = set(update_fields) | {"latitude", "longitude"}
+            else:
+                if self.latitude is None or self.longitude is None:
+                    self.location = None
+                else:
+                    self.location = Point(self.longitude, self.latitude, srid=4326)
+                if update_fields is not None:
+                    kwargs["update_fields"] = set(update_fields) | {"location"}
+        super().save(*args, **kwargs)
+
     @property
     def primary_source(self):
         return next((link.source for link in self.source_links.all() if link.is_primary), None)
 
     class Meta:
         ordering = ["name", "id"]
-        indexes = [models.Index(fields=["kind", "province"])]
+        indexes = [
+            models.Index(fields=["kind", "province"]),
+        ]
 
 
 class SourceLink(models.Model):

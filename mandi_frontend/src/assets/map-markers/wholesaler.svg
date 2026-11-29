@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="46" style="--marker-base-color: #d97706" viewBox="0 0 36 46" fill="none">
+  <path d="M18 44S2 29 2 18a16 16 0 1 1 32 0c0 11-16 26-16 26Z" fill="var(--marker-halo, var(--border))" stroke="var(--marker-halo-stroke, var(--background))" stroke-width="2"/>
+  <path d="M18 42S4 28.5 4 18a14 14 0 1 1 28 0c0 10.5-14 24-14 24Z" fill="var(--marker-fill, var(--card))"/>
+  <circle cx="18" cy="18" r="11.5" fill="var(--marker-glyph, #fff)" fill-opacity=".2" stroke="var(--marker-glyph, #fff)" stroke-opacity=".55"/>
+  <g transform="translate(9 9) scale(.75)" stroke="var(--marker-glyph, #fff)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m12 3 8 4-8 4-8-4 8-4Z"/><path d="M4 7v10l8 4 8-4V7M12 11v10M8 5l8 4"/>
+  </g>
+</svg>

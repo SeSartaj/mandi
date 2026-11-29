@@ -73,7 +73,10 @@ x-web: &web
 
 services:
   mandi-db:
-    image: postgres:17.7-bookworm
+    image: mandi-postgis:17.12-bookworm
+    build:
+      context: ./deploy/postgis
+      dockerfile: Dockerfile
     restart: unless-stopped
     environment:
       POSTGRES_DB: mandi

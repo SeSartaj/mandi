@@ -42,6 +42,18 @@ start() {
     echo "Stop it first: scripts/dev-local.sh stop"
     exit 1
   fi
+  if ! "${COMPOSE[@]}" exec -T mandi-db psql -U mandi -d mandi -Atc \
+      "SELECT postgis_lib_version()" >/dev/null 2>&1; then
+    if [[ -n "$("${COMPOSE[@]}" ps --status running -q mandi-db 2>/dev/null || true)" ]]; then
+      ./scripts/backup.sh --mandi-only
+    fi
+    "${COMPOSE[@]}" build mandi-db
+    "${COMPOSE[@]}" up -d --wait mandi-db
+  fi
+  if ! "${COMPOSE[@]}" run --rm --no-deps --entrypoint python backend-blue \
+      -c 'from django.contrib.gis.geos import Point; print(Point(0, 0, srid=4326))' >/dev/null 2>&1; then
+    "${COMPOSE[@]}" build backend-blue
+  fi
   local services=(mandi-db backend-blue registry-worker)
   ((with_frontend)) && services+=(frontend)
   # central-service pulls its dependencies (database, secrets, pyxform, mail,

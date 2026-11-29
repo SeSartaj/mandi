@@ -1,55 +1,33 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  AttributionControl,
-  Map,
-  Marker,
-  NavigationControl,
-  Popup,
-} from "maplibre-gl";
+import { Map, Marker, NavigationControl } from "maplibre-gl";
 import { useApiQuery } from "@/features/shared/api";
-import { useLocationName } from "@/features/establishments/registry";
-import {
-  formatAddress1,
-  localizedAddressValue,
-  type AddressFieldValue,
-} from "@/features/establishments/address";
+import { useEstablishmentMapPopup, type MapEstablishment } from "./useEstablishmentMapPopup";
+import { createEstablishmentMarker } from "./establishment-marker";
+import { keepPopupInView } from "./map-markers";
+import type { AddressFieldValue } from "./address";
 import { useParams } from "react-router";
-import "maplibre-gl/dist/maplibre-gl.css";
-
-type PopupItem = {
-  name: string;
-  address?: AddressFieldValue;
-  province?: AddressFieldValue;
-  province_local?: AddressFieldValue;
-  district?: AddressFieldValue;
-  district_local?: AddressFieldValue;
-  neighborhood?: AddressFieldValue;
-  village?: AddressFieldValue;
-  house_number?: AddressFieldValue;
-  floor?: AddressFieldValue;
-  market?: AddressFieldValue;
-  landmark?: AddressFieldValue;
-  href?: string;
-};
-
-type NearbyRow = PopupItem & { id: string; latitude: number; longitude: number };
+import { followMapTheme, getMapStyle } from "@/lib/map-theme";
+import "@/lib/maplibre";
 
 export default function LocationMap({
   latitude,
   longitude,
   name,
   address,
+  kind,
+  area,
 }: {
   latitude: number;
   longitude: number;
   name?: string;
   address?: string | null;
+  kind?: string;
+  area?: AddressFieldValue;
 }) {
-  const { t, i18n } = useTranslation();
-  const locationName = useLocationName();
+  const { t } = useTranslation();
   const { id } = useParams();
-  const nearby = useApiQuery<{ results: NearbyRow[]; count: number }>(
+  const nearby = useApiQuery<{ results: MapEstablishment[]; count: number }>(
     ["nearby-establishments"],
     "/establishments/nearby/",
     { latitude, longitude },
@@ -57,77 +35,12 @@ export default function LocationMap({
   const mapRef = useRef<Map | null>(null);
   const currentMarkerRef = useRef<Marker | null>(null);
   const container = useRef<HTMLDivElement>(null);
-  const buildPopup = useCallback(
-    (item: PopupItem) => {
-      const content = document.createElement("div");
-      content.dir = i18n.language === "en" ? "ltr" : "rtl";
-      content.className = "w-full min-w-0 space-y-3 text-sm text-slate-900";
-      const title = document.createElement(item.href ? "a" : "span");
-      title.dir = "auto";
-      title.textContent = item.name || t("Establishment");
-      if (item.href && title instanceof HTMLAnchorElement) {
-        title.href = item.href;
-        title.className = "block text-base font-semibold leading-6 text-sky-700 hover:underline";
-      } else {
-        title.className = "block text-base font-semibold leading-6";
-      }
-      const address1 = formatAddress1(
-        {
-          province: locationName(
-            localizedAddressValue(item.province, i18n.language),
-            localizedAddressValue(item.province_local, i18n.language),
-          ),
-          district: locationName(
-            localizedAddressValue(item.district, i18n.language),
-            localizedAddressValue(item.district_local, i18n.language),
-          ),
-          village: item.village,
-          market: item.market,
-          floor: item.floor,
-          house_number: item.house_number,
-        },
-        i18n.language,
-        t,
-      );
-      const createAddressLine = (labelText: string, valueText: string) => {
-        const line = document.createElement("div");
-        line.className = "grid gap-1 border-t border-slate-200 pt-2 first:border-0 first:pt-0";
-        const label = document.createElement("span");
-        label.className = "text-xs font-medium leading-5 text-slate-500";
-        label.textContent = labelText;
-        const value = document.createElement("span");
-        value.className = "break-words text-sm leading-6 text-slate-800";
-        value.dir = "auto";
-        value.textContent = valueText || "—";
-        line.append(label, value);
-        return line;
-      };
-      content.append(title);
-      content.append(createAddressLine(t("Address 1"), address1));
-      content.append(
-        createAddressLine(
-          t("Address 2"),
-          localizedAddressValue(item.landmark, i18n.language) ||
-            localizedAddressValue(item.neighborhood, i18n.language) ||
-            "—",
-        ),
-      );
-      const popup = new Popup({
-        offset: 25,
-        className: "establishment-map-popup",
-      }).setDOMContent(content);
-      popup.on("open", () => {
-        const popupElement = popup.getElement();
-        if (popupElement) popupElement.style.zIndex = "20";
-      });
-      return popup;
-    },
-    [i18n.language, locationName, t],
-  );
+  const buildPopup = useEstablishmentMapPopup();
   useEffect(() => {
     if (!container.current) return;
     let map: Map | undefined;
     let observer: ResizeObserver | undefined;
+    let stopFollowingTheme: (() => void) | undefined;
     try {
       map = new Map({
         container: container.current,
@@ -135,38 +48,10 @@ export default function LocationMap({
         zoom: 17,
         scrollZoom: false,
         attributionControl: false,
-        style: {
-          version: 8,
-          sources: {
-            streets: {
-              type: "raster",
-              tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-              tileSize: 256,
-              maxzoom: 19,
-              attribution:
-                '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>',
-            },
-          },
-          layers: [{ id: "streets", type: "raster", source: "streets" }],
-        },
+        style: getMapStyle(),
       });
       mapRef.current = map;
-      map.addControl(new AttributionControl({ compact: false }));
-      const currentMarker = new Marker({ color: "#1e4976" }).setLngLat([
-        longitude,
-        latitude,
-      ]);
-      currentMarkerRef.current = currentMarker;
-      if (name || address) {
-        currentMarker.setPopup(
-          buildPopup({ name: name || t("Establishment"), address }),
-        );
-      }
-      currentMarker.addTo(map);
-      // The selected establishment must stay visible when nearby pins overlap it.
-      const currentElement = currentMarker.getElement();
-      currentElement.style.zIndex = "5";
-      currentElement.setAttribute("data-current-establishment", "true");
+      stopFollowingTheme = followMapTheme(map);
       map.addControl(new NavigationControl({ showCompass: false }), "top-right");
       observer = new ResizeObserver(() => map?.resize());
       observer.observe(container.current);
@@ -174,36 +59,66 @@ export default function LocationMap({
       // Keep the map card unobstructed if the map library cannot initialize.
     }
     return () => {
+      stopFollowingTheme?.();
       observer?.disconnect();
       currentMarkerRef.current = null;
       mapRef.current = null;
       map?.remove();
     };
-  }, [address, buildPopup, latitude, longitude, name, t]);
+  }, [latitude, longitude]);
   const currentRow = nearby.data?.results.find((row) => row.id === id);
+  const currentKind = currentRow?.kind ?? kind ?? "";
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const element = createEstablishmentMarker(currentKind, "");
+    element.style.zIndex = "5";
+    element.setAttribute("data-current-establishment", "true");
+    const marker = new Marker({ element, anchor: "bottom" })
+      .setLngLat([longitude, latitude])
+      .addTo(map);
+    currentMarkerRef.current = marker;
+    return () => {
+      currentMarkerRef.current = null;
+      marker.remove();
+    };
+  }, [currentKind, latitude, longitude]);
   useEffect(() => {
     const marker = currentMarkerRef.current;
-    if (!marker) return;
+    const map = mapRef.current;
+    if (!marker || !map) return;
+    const label = currentRow?.name || name || t("Establishment");
+    marker.getElement().setAttribute("aria-label", label);
+    marker.getElement().title = label;
     if (currentRow) {
-      marker.setPopup(buildPopup({ ...currentRow, href: undefined }));
+      const popup = buildPopup({ ...currentRow, href: undefined });
+      keepPopupInView(map, popup);
+      marker.setPopup(popup);
     } else if (name || address) {
-      marker.setPopup(buildPopup({ name: name || t("Establishment"), address }));
+      const popup = buildPopup({ name: name || t("Establishment"), address, kind, area });
+      keepPopupInView(map, popup);
+      marker.setPopup(popup);
+    } else {
+      marker.setPopup(null);
     }
-  }, [address, buildPopup, currentRow, name, t]);
+  }, [address, area, buildPopup, currentKind, currentRow, kind, latitude, longitude, name, t]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const markers = (nearby.data?.results ?? [])
       .filter((row) => row.id !== id)
       .map((row) => {
-        const marker = new Marker({ color: "#d97706", scale: 0.8 })
+        const popup = buildPopup({
+          ...row,
+          href: `/establishments/${encodeURIComponent(row.id)}`,
+        });
+        keepPopupInView(map, popup);
+        const marker = new Marker({
+          element: createEstablishmentMarker(row.kind, row.name),
+          anchor: "bottom",
+        })
           .setLngLat([row.longitude, row.latitude])
-          .setPopup(
-            buildPopup({
-              ...row,
-              href: `/establishments/${encodeURIComponent(row.id)}`,
-            }),
-          )
+          .setPopup(popup)
           .addTo(map);
         const element = marker.getElement();
         element.style.zIndex = "1";

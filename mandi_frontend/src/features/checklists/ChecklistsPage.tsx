@@ -116,7 +116,6 @@ export default function ChecklistsPage() {
       <PageSection
         headingLevel={1}
         title={t("Checklists")}
-        description={t("Upload and manage the XLSForms used to collect submissions.")}
         actions={
           <div className="inline-actions">
             <Can permission="establishments.view_establishment">

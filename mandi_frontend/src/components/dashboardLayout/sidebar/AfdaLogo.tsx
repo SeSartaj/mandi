@@ -1,11 +1,21 @@
 // Copied AFDA CMS sidebar identity; Mandi has no active-position switcher.
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 export function AfdaLogo() {
   const { t } = useTranslation();
+  const { state } = useSidebar();
+
+  if (state === "collapsed") {
+    return (
+      <div className="flex size-8 items-center justify-center" aria-hidden="true">
+        <img src="/afda_logo.png" alt="" className="size-8 rounded-md object-contain" />
+      </div>
+    );
+  }
+
   return (
-    <SidebarMenu>
+    <SidebarMenu className="w-full">
       <SidebarMenuItem>
         <SidebarMenuButton size="lg" asChild>
           <Link to="/">

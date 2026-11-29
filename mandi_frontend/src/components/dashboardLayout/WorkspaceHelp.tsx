@@ -24,7 +24,7 @@ export default function WorkspaceHelp() {
       title={t("Using Mandi")}
       description={t("Available actions depend on your account permissions.")}
       trigger={
-        <Button variant="ghost" size="icon" aria-label={t("Help")} title={t("Help")}>
+        <Button variant="ghost" size="icon" className="size-8" aria-label={t("Help")} title={t("Help")}>
           <CircleHelp className="size-4" />
         </Button>
       }

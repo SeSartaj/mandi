@@ -17,7 +17,7 @@ export default function CalendarFormatSelector() {
     <DropdownMenu>
       <CustomTooltip title={t("Calendar format")}>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" aria-label={t("Calendar format")}>
+          <Button variant="outline" size="icon" className="size-8" aria-label={t("Calendar format")}>
             <CalendarDays className="size-4" />
           </Button>
         </DropdownMenuTrigger>

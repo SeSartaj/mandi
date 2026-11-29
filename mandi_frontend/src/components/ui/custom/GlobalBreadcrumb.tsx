@@ -18,6 +18,7 @@ export function GlobalBreadcrumb() {
   const { t, i18n } = useTranslation();
   const [section, id, child, source] = pathname.split("/").filter(Boolean);
   const labels: Record<string, string> = {
+    map: "Establishment map",
     establishments: "Establishments",
     "external-systems": "External systems",
     checklists: "Checklists",
@@ -53,7 +54,7 @@ export function GlobalBreadcrumb() {
   const SeparatorIcon = isRTL(i18n.language) ? ChevronLeft : ChevronRight;
   return (
     <Breadcrumb aria-label={t("Breadcrumb")} className="min-w-0">
-      <BreadcrumbList className="gap-1.5 text-xs lg:text-sm">
+      <BreadcrumbList className="gap-1.5 text-xs">
         {items.map((item, index) => (
           <Fragment key={index}>
             {index > 0 && (

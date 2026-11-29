@@ -141,6 +141,7 @@ def source_detail(actor, establishment_id, source, include_sensitive=None):
                 ("market", "Market"),
                 ("landmark", "Landmark"),
                 ("neighborhood", "Neighborhood"),
+                ("area", "Area"),
             ):
                 value = fields.get(label)
                 if value not in (None, "", {}, []):
@@ -159,7 +160,9 @@ def source_detail(actor, establishment_id, source, include_sensitive=None):
                 None,
             )
             if pharmacy_type not in (None, "", {}, []):
-                details["pharmacy_type"] = plain(pharmacy_type)
+                from .licensing import _plain_name
+
+                details["pharmacy_type"] = _plain_name(pharmacy_type)
             if location:
                 details["location"] = location
             SourceLink.objects.filter(pk=link.pk).update(details=details)

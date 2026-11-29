@@ -20,9 +20,22 @@ const labels: Record<string, string> = {
   special: "Special",
 };
 
+const establishmentKindPluralLabels: Record<string, string> = {
+  pharmacy: "Pharmacies",
+  wholesaler: "Wholesalers",
+  importer: "Importers",
+  factory: "Factories",
+  hospital: "Hospitals",
+  clinic: "Clinics",
+};
+
 /** Translation key for a backend choice value. */
 export function choiceLabel(value: string) {
   return labels[value] ?? value;
+}
+
+export function establishmentKindPluralLabel(value: string, fallback?: string) {
+  return establishmentKindPluralLabels[value] ?? fallback ?? choiceLabel(value);
 }
 
 export function pageCount(total: number, pageSize: number) {

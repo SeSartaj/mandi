@@ -51,6 +51,155 @@ class EstablishmentDetail(APIView):
         )
 
 
+# Popup fields shared by the main map and the establishment profile map. Both
+# endpoints read the values from the source links so the popup renders the same
+# details wherever a marker is clicked.
+MAP_DETAIL_KEYS = (
+    "neighborhood",
+    "village",
+    "house_number",
+    "floor",
+    "market",
+    "landmark",
+    "area",
+    "pharmacy_type",
+    "owner",
+    "owner_name",
+    "owner_phone",
+)
+
+
+def linked_map_details(establishment_ids):
+    """Stored source-link details for the given establishments, Licensing first.
+
+    Licensing owns the establishment identity, so Survey only fills the keys
+    Licensing does not provide. One lookup feeds every map popup.
+    """
+    ids = [int(value) for value in establishment_ids]
+    if not ids:
+        return {}
+    links = SourceLink.objects.filter(
+        establishment_id__in=ids, source__in=["licensing", "survey"]
+    ).values_list("establishment_id", "source", "details")
+    details_by_id: dict[int, dict] = {}
+    for establishment_id, _source, details in sorted(
+        links, key=lambda link: link[1] != "licensing"
+    ):
+        if not isinstance(details, dict):
+            continue
+        merged = details_by_id.setdefault(establishment_id, {})
+        for key, value in details.items():
+            if key == "location" or value in (None, "", [], {}):
+                continue
+            if merged.get(key) in (None, "", [], {}):
+                merged[key] = value
+    return details_by_id
+
+
+def map_row(*, id, name, kind, address, latitude, longitude, details=None, **area):
+    """A marker row; the popup binds to these keys on both maps."""
+    details = details or {}
+    return {
+        "id": str(id),
+        "name": name,
+        # English registries store the native name in `name`; popups pick the
+        # right variant for the active locale.
+        "name_en": details.get("name_en") or "",
+        "kind": kind,
+        "address": address,
+        "latitude": latitude,
+        "longitude": longitude,
+        "province": area.get("province") or "",
+        "province_local": area.get("province_local") or "",
+        "district": area.get("district") or "",
+        "district_local": area.get("district_local") or "",
+        **{key: details.get(key) or "" for key in MAP_DETAIL_KEYS},
+    }
+
+
+class EstablishmentsMap(APIView):
+    """Return only geocoded establishments inside the requested map viewport."""
+
+    max_results = 2500
+
+    def get(self, request):
+        accounts.require(request.user, "establishments.view_establishment")
+
+        class Input(serializers.Serializer):
+            west = serializers.FloatField(min_value=-180, max_value=180)
+            south = serializers.FloatField(min_value=-90, max_value=90)
+            east = serializers.FloatField(min_value=-180, max_value=180)
+            north = serializers.FloatField(min_value=-90, max_value=90)
+            zoom = serializers.FloatField(min_value=0, max_value=24)
+
+            def validate(self, values):
+                if values["south"] >= values["north"]:
+                    raise serializers.ValidationError("The viewport bounds are invalid.")
+                return values
+
+        values = validated(Input, request.query_params)
+        if values["zoom"] < 5 or values["zoom"] > 18.5:
+            return Response({"results": [], "count": 0, "truncated": False})
+
+        from django.contrib.gis.geos import Polygon
+        from django.db.models import Q
+
+        query = Establishment.objects.filter(location__isnull=False)
+        if values["west"] <= values["east"]:
+            bounds = Polygon.from_bbox((
+                values["west"], values["south"], values["east"], values["north"]
+            ))
+            bounds.srid = 4326
+            query = query.filter(location__bboverlaps=bounds)
+        else:
+            west_bounds = Polygon.from_bbox((values["west"], values["south"], 180, values["north"]))
+            east_bounds = Polygon.from_bbox((-180, values["south"], values["east"], values["north"]))
+            west_bounds.srid = east_bounds.srid = 4326
+            query = query.filter(
+                Q(location__bboverlaps=west_bounds) | Q(location__bboverlaps=east_bounds)
+            )
+
+        rows = list(
+            query.order_by("id")
+            .values(
+                "id",
+                "name",
+                "kind_id",
+                "address",
+                "location",
+                "province__name",
+                "province__name_local",
+                "district__name",
+                "district__name_local",
+            )[: self.max_results + 1]
+        )
+        truncated = len(rows) > self.max_results
+        rows = rows[: self.max_results]
+        details_by_id = linked_map_details(row["id"] for row in rows)
+        return Response(
+            {
+                "results": [
+                    map_row(
+                        id=row["id"],
+                        name=row["name"],
+                        kind=row["kind_id"],
+                        address=row["address"],
+                        latitude=row["location"].y,
+                        longitude=row["location"].x,
+                        province=row["province__name"],
+                        province_local=row["province__name_local"],
+                        district=row["district__name"],
+                        district_local=row["district__name_local"],
+                        details=details_by_id.get(row["id"]),
+                    )
+                    for row in rows
+                ],
+                "count": len(rows),
+                "truncated": truncated,
+            }
+        )
+
+
 class SourceConnection(APIView):
     def get(self, request, pk, source):
         class Input(serializers.Serializer):
@@ -371,6 +520,10 @@ class RegistrySystemFullSync(APIView):
 class NearbyEstablishments(APIView):
     def get(self, request):
         import math
+        from django.contrib.gis.db.models.functions import Distance
+        from django.contrib.gis.geos import Point
+        from django.contrib.gis.measure import D
+
         accounts.require(request.user, "establishments.view_establishment")
         class Input(serializers.Serializer):
             latitude = serializers.FloatField(min_value=-90, max_value=90)
@@ -378,66 +531,38 @@ class NearbyEstablishments(APIView):
         center = validated(Input, request.query_params)
         if not all(math.isfinite(value) for value in center.values()):
             raise serializers.ValidationError("Invalid coordinates.")
-        rows = []
-        # Bound the database scan before calculating the exact great-circle distance.
-        latitude_delta = math.degrees(1 / 6371)
-        longitude_delta = min(180, latitude_delta / max(0.000001, math.cos(math.radians(center["latitude"]))))
+        point = Point(center["longitude"], center["latitude"], srid=4326)
         candidates = Establishment.objects.filter(
-            latitude__gte=center["latitude"] - latitude_delta,
-            latitude__lte=center["latitude"] + latitude_delta,
-            longitude__isnull=False,
-        )
-        if longitude_delta < 180:
-            from django.db.models import Q
-            west, east = center["longitude"] - longitude_delta, center["longitude"] + longitude_delta
-            if west < -180:
-                candidates = candidates.filter(Q(longitude__gte=west + 360) | Q(longitude__lte=east))
-            elif east > 180:
-                candidates = candidates.filter(Q(longitude__gte=west) | Q(longitude__lte=east - 360))
-            else:
-                candidates = candidates.filter(longitude__gte=west, longitude__lte=east)
+            location__dwithin=(point, D(km=1))
+        ).annotate(distance=Distance("location", point)).order_by("distance", "pk")
         candidate_ids = list(candidates.values_list("pk", flat=True))
-        licensing_by_id = dict(
-            SourceLink.objects.filter(
-                source="licensing", establishment_id__in=candidate_ids
-            ).values_list("establishment_id", "details")
-        )
+        details_by_id = linked_map_details(candidate_ids)
+        rows = []
         for obj in candidates.select_related("province", "district").only(
             "id",
             "name",
+            "kind_id",
             "address",
-            "latitude",
-            "longitude",
+            "location",
             "province__name",
             "province__name_local",
             "district__name",
             "district__name_local",
         ).iterator(chunk_size=500):
-            lat, lon = obj.latitude, obj.longitude
-            if not math.isfinite(lat) or not math.isfinite(lon) or abs(lat) > 90 or abs(lon) > 180:
-                continue
-            a = math.sin(math.radians(lat - center["latitude"]) / 2) ** 2 + math.cos(math.radians(lat)) * math.cos(math.radians(center["latitude"])) * math.sin(math.radians(lon - center["longitude"]) / 2) ** 2
-            distance = 6371 * 2 * math.asin(math.sqrt(min(1, max(0, a))))
-            if distance <= 1:
-                licensing = licensing_by_id.get(obj.pk) or {}
-                rows.append({
-                    "id": str(obj.pk),
-                    "name": obj.name,
-                    "address": obj.address,
-                    "province": obj.province.name if obj.province else licensing.get("province", ""),
-                    "province_local": obj.province.name_local if obj.province else "",
-                    "district": obj.district.name if obj.district else licensing.get("district", ""),
-                    "district_local": obj.district.name_local if obj.district else "",
-                    "neighborhood": licensing.get("neighborhood", ""),
-                    "village": licensing.get("village", ""),
-                    "house_number": licensing.get("house_number", ""),
-                    "floor": licensing.get("floor", ""),
-                    "market": licensing.get("market", ""),
-                    "landmark": licensing.get("landmark", ""),
-                    "pharmacy_type": licensing.get("pharmacy_type", ""),
-                    "latitude": lat,
-                    "longitude": lon,
-                    "distance_km": round(distance, 3),
-                })
-        rows.sort(key=lambda row: (row["distance_km"], row["id"]))
+            details = details_by_id.get(obj.pk) or {}
+            row = map_row(
+                id=obj.pk,
+                name=obj.name,
+                kind=obj.kind_id,
+                address=obj.address,
+                latitude=obj.location.y,
+                longitude=obj.location.x,
+                province=obj.province.name if obj.province else details.get("province"),
+                province_local=obj.province.name_local if obj.province else "",
+                district=obj.district.name if obj.district else details.get("district"),
+                district_local=obj.district.name_local if obj.district else "",
+                details=details,
+            )
+            row["distance_km"] = round(obj.distance.km, 3)
+            rows.append(row)
         return Response({"results": rows[:100], "count": len(rows), "radius_km": 1})

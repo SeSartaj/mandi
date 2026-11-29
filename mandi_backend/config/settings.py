@@ -15,6 +15,7 @@ INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
+    "django.contrib.gis",
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
@@ -57,7 +58,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 if os.getenv("POSTGRES_DB"):
     DATABASES = {
         "default": {
-            "ENGINE": "django.db.backends.postgresql",
+            "ENGINE": "django.contrib.gis.db.backends.postgis",
             "NAME": os.environ["POSTGRES_DB"],
             "USER": os.getenv("POSTGRES_USER", "mandi"),
             "PASSWORD": os.getenv("POSTGRES_PASSWORD", ""),
@@ -66,14 +67,7 @@ if os.getenv("POSTGRES_DB"):
         }
     }
 else:
-    if not DEBUG:
-        raise RuntimeError("PostgreSQL configuration is required outside development")
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
-        }
-    }
+    raise RuntimeError("PostGIS configuration is required; set POSTGRES_DB and POSTGRES_HOST")
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [
     {

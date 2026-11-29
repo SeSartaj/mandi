@@ -305,6 +305,7 @@ def _source_map_details(establishment, record):
         "grade",
         "pharmacy_type",
         "owner",
+        "owner_name",
         "owner_phone",
         "owner_email",
         "technical_manager",

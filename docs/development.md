@@ -59,30 +59,22 @@ docker compose down -v
 rm -rf deploy/runtime/central backups/*
 ```
 
-## Backend-only development with SQLite
+## Backend-only development
 
-For quick backend or frontend iteration without Central, use Python and Vite directly. Python 3.12+ and Node 24+ are recommended.
-
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r mandi_backend/requirements.txt
-cp mandi_backend/.env.example mandi_backend/.env   # omit POSTGRES_DB for SQLite
-.venv/bin/python mandi_backend/manage.py migrate
-.venv/bin/python mandi_backend/manage.py seed_locations   # 34 provinces + 401 districts
-.venv/bin/python mandi_backend/manage.py createsuperuser
-.venv/bin/python mandi_backend/manage.py runserver 127.0.0.1:8000
-```
-
-In another terminal:
+Mandi uses PostGIS for establishment locations. Start the Docker PostGIS database
+and backend even when you are not running ODK Central. Python 3.12+ and Node 24+
+are recommended for host-side tools.
 
 ```bash
-npm --prefix mandi_frontend ci
+scripts/dev-docker.sh start
 npm --prefix mandi_frontend run dev -- --host 127.0.0.1
 ```
 
 Open http://127.0.0.1:5174 and sign in with the email address of the superuser you created. The frontend API defaults to `/api/v1` on the frontend origin. Vite proxies `/api` and `/media` to Django at `127.0.0.1:8000`, so browsers on other devices do not call their own localhost. Override `VITE_API_URL` in `mandi_frontend/.env` for a separate API host; production hosting must forward `/api` and `/media` to Django. The backend loads its `.env` automatically; process environment variables take precedence.
 
-PostgreSQL is required when `DJANGO_DEBUG=0`. The database-only Compose file used by earlier review builds has been removed; use the full stack above for PostgreSQL and ODK collection.
+The database image stays on the PostgreSQL 17.12 Bookworm base and adds
+matching PostGIS packages. The `mandi-postgres` volume remains persistent; do
+not remove it to enable spatial features.
 
 ## Docker development with live reload
 
@@ -135,19 +127,17 @@ scripts/dev-docker.sh logs        # follow the backend log
 scripts/dev-docker.sh stop        # keep the Postgres and media volumes
 ```
 
-This stack uses the `mandi-postgres` volume and is separate from the SQLite
-development database; it seeds locations and the administrator from `.env` on
-start. Without `--with-central` it does not start ODK Central or the Caddy
+This stack uses the persistent `mandi-postgres` volume and seeds locations and
+the administrator from `.env` on start. Without `--with-central` it does not start ODK Central or the Caddy
 proxy. Stop the host stack first (`scripts/dev-local.sh stop`) because both
 publish ports 8000 and 5174.
 
 ## Database connection refused
 
 If `runserver` passes system checks but reports `connection refused`, the local
-PostgreSQL service is stopped or unavailable. The full stack does not publish
-PostgreSQL to the host; start the stack with `./scripts/deploy.sh` and use the
-containerized backend, or omit `POSTGRES_DB` from `mandi_backend/.env` to use
-SQLite for backend-only work.
+PostgreSQL service is stopped or unavailable. Start the backend and database
+with `scripts/dev-docker.sh start`; the stack publishes PostgreSQL only on
+loopback port 5433 for host-side database tools.
 
 ## Review walkthrough
 

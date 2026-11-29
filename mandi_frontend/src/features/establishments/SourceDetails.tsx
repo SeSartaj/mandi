@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { pharmacyTypeLabel } from "@/features/shared/labels";
+import type { AddressFieldValue } from "@/features/establishments/address";
 import { apiUrl } from "@/lib/api";
 
 export type SourceDetail = {
@@ -23,10 +24,14 @@ export function DeferredMap({
   location,
   name,
   address,
+  kind,
+  area,
 }: {
   location: { latitude: number; longitude: number };
   name?: string;
   address?: string | null;
+  kind?: string;
+  area?: AddressFieldValue;
 }) {
   const { t } = useTranslation();
   const container = useRef<HTMLDivElement>(null);
@@ -61,7 +66,7 @@ export function DeferredMap({
     <div ref={container} className="h-80 w-full">
       {visible ? (
         <Suspense fallback={placeholder}>
-          <LocationMap {...location} name={name} address={address} />
+          <LocationMap {...location} name={name} address={address} kind={kind} area={area} />
         </Suspense>
       ) : (
         placeholder

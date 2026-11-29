@@ -38,6 +38,24 @@ class EstablishmentMapTests(TestCase):
         self.assertGreater(response.data["results"][1]["distance_km"], 0)
         self.assertEqual(self.client.get("/api/v1/establishments/nearby/", {"latitude": 91, "longitude": 0}).status_code, 400)
 
+    def test_map_returns_points_inside_viewport_and_skips_outside_zoom_range(self):
+        for key, lat, lon in [("inside", 34.5, 69.2), ("outside", 35.5, 69.2)]:
+            sync_registry_record(self.actor, "licensing", "pharmacy", self.record(key, lat, lon))
+
+        response = self.client.get("/api/v1/establishments/map/", {
+            "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 12,
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["name"] for row in response.data["results"]], ["inside"])
+        self.assertEqual(response.data["results"][0]["latitude"], 34.5)
+        self.assertEqual(response.data["results"][0]["longitude"], 69.2)
+
+        response = self.client.get("/api/v1/establishments/map/", {
+            "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 19,
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["results"], [])
+
     def test_complete_address_is_preserved_without_coordinates(self):
         raw = {"application_id": "one", "name": "One", "address": {"address": {"house_number": "12", "street": "Market Road", "not_precise_address": "Near hospital"}}}
         location = next(section for section in application_details("pharmacy", raw)["sections"] if section["title"] == "Location")
@@ -46,6 +64,25 @@ class EstablishmentMapTests(TestCase):
         self.assertEqual(fields["Street"], "Market Road")
         self.assertEqual(fields["House number"], "12")
         self.assertNotIn("location", location)
+
+    def test_map_and_nearby_return_the_same_popup_contact_details(self):
+        record = candidate("pharmacy", {
+            "application_id": "owner", "name": "Owner pharmacy",
+            "applicant": {"first_name_fa": "احمد", "last_name_fa": "کریمی",
+                          "first_name_en": "Ahmad", "last_name_en": "Karimi",
+                          "phone_number": "0700000000"},
+            "address": {"latitude": 34.5, "longitude": 69.2},
+        })
+        sync_registry_record(self.actor, "licensing", "pharmacy", record)
+        nearby = self.client.get("/api/v1/establishments/nearby/", {"latitude": 34.5, "longitude": 69.2})
+        viewport = self.client.get("/api/v1/establishments/map/", {
+            "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 12,
+        })
+        for row in (nearby.data["results"][0], viewport.data["results"][0]):
+            self.assertEqual(row["owner"], "Ahmad Karimi")
+            self.assertEqual(row["owner_phone"], "0700000000")
+            # Dari/Pashto popups need the native spelling, English keeps name_en.
+            self.assertEqual(row["owner_name"], {"name_fa": "احمد کریمی", "name_en": "Ahmad Karimi"})
 
     def test_permission_required(self):
         self.client.force_authenticate(get_user_model().objects.create_user(username="map-reader"))
@@ -68,7 +105,7 @@ class EstablishmentMapTests(TestCase):
         raw = {"application_id": "existing", "name": "Existing", "address": {"latitude": "34.5", "longitude": "69.2"}}
         record = candidate("pharmacy", raw)
         sync_registry_record(self.actor, "licensing", "pharmacy", record)
-        Establishment.objects.update(latitude=None, longitude=None)
+        Establishment.objects.update(latitude=None, longitude=None, location=None)
         list_page.return_value = {"results": [raw], "next": None}
         output = StringIO()
         call_command("backfill_establishment_locations", stdout=output)
