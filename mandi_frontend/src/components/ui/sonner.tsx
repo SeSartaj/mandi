@@ -29,10 +29,11 @@ export function Toaster({ toastOptions, ...props }: ToasterProps) {
         },
         classNames: {
           ...toastOptions?.classNames,
-          toast: "rounded-xl shadow-lg",
+          toast: "max-w-[calc(100vw-2rem)] rounded-xl shadow-lg",
+          title: "text-sm font-semibold leading-5",
           // Descriptions often come from the API and may be English inside an RTL
-          // layout; `plaintext` lets the bidi algorithm pick the direction per line.
-          description: "[unicode-bidi:plaintext]",
+          // layout; keep their direction correct while aligning them with the title.
+          description: `${rtl ? "text-right" : "text-left"} text-sm leading-5 [unicode-bidi:plaintext]`,
           success:
             "border-emerald-500/50 bg-emerald-50 text-emerald-950 dark:border-emerald-400/50 dark:bg-emerald-950 dark:text-emerald-50",
         },

@@ -1,9 +1,8 @@
 import SourceDetails, { DeferredMap, type SourceDetail } from "./SourceDetails";
-import { useLocationName, useDistrictName } from "@/features/establishments/registry";
 import RegistryOwnership from "@/features/establishments/RegistryOwnership";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Fingerprint, Link2, Pencil, Printer, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 
@@ -14,7 +13,6 @@ import { AppDialog } from "@/components/public/AppDialog";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
 import AppTable from "@/components/public/AppTable";
-import AppTitle from "@/components/public/AppTitle";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +20,10 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import EstablishmentForm from "@/features/establishments/EstablishmentForm";
 import EstablishmentMappings from "@/features/establishments/EstablishmentMappings";
+import {
+  formatAddress1,
+  type AddressFieldValue,
+} from "@/features/establishments/address";
 import { useApiQuery } from "@/features/shared/api";
 import { choiceLabel, localizeAddress } from "@/features/shared/labels";
 import type { Establishment, Submission, SubmissionGroup } from "@/lib/api";
@@ -102,13 +104,12 @@ function InspectionStats({ stats }: { stats: Establishment["inspection_stats"] }
 }
 
 export default function EstablishmentDetailPage() {
-  const { t } = useTranslation();
-  const locationName = useLocationName();
-  const districtName = useDistrictName();
+  const { t, i18n } = useTranslation();
   const { id } = useParams();
   const client = useQueryClient();
   const { permissions } = useSession();
   const [edit, setEdit] = useState(false);
+  const [compactHeader, setCompactHeader] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
   const [mappingsOpen, setMappingsOpen] = useState(false);
   const [selectedSubmission, setSelectedSubmission] = useState<Submission | null>(null);
@@ -149,6 +150,15 @@ export default function EstablishmentDetailPage() {
     onSettled: () => client.invalidateQueries({ queryKey: ["establishment-submission-groups", id] }),
   });
 
+  useEffect(() => {
+    const scrollContainer = document.getElementById("main-content");
+    if (!scrollContainer) return;
+    const updateHeader = () => setCompactHeader(scrollContainer.scrollTop > 120);
+    updateHeader();
+    scrollContainer.addEventListener("scroll", updateHeader, { passive: true });
+    return () => scrollContainer.removeEventListener("scroll", updateHeader);
+  }, []);
+
   if (data.isPending) return <AppLoader label={t("Loading…")} className="py-16" />;
   if (data.error)
     return <AppErrorState message={errorMessage(data.error)} onRetry={() => data.refetch()} />;
@@ -158,22 +168,47 @@ export default function EstablishmentDetailPage() {
       ? { latitude: establishment.latitude, longitude: establishment.longitude }
       : null;
   const submissionCount = (groups.data ?? []).reduce((total, group) => total + group.count, 0);
+  const licensingLocation = licensing.data?.sections.find(
+    (section) => section.title === "Location",
+  );
+  const locationField = (label: string) =>
+    licensingLocation?.fields.find((field) => field.label === label)?.value;
+  const address1 = formatAddress1(
+    {
+      province: locationField("Province") as AddressFieldValue,
+      district: locationField("District") as AddressFieldValue,
+      village: locationField("Village") as AddressFieldValue,
+      market: locationField("Market") as AddressFieldValue,
+      floor: locationField("Floor") as AddressFieldValue,
+      house_number: locationField("House number") as AddressFieldValue,
+    },
+    i18n.language,
+    t,
+  );
+  const profileAddress =
+    address1 ||
+    (i18n.language.split("-")[0] === "en"
+      ? establishment.address?.trim() || "—"
+      : localizeAddress(establishment.address) || "—");
+  const profileSubtitle = `${t(choiceLabel(establishment.kind))} · ${profileAddress}`;
 
   return (
     <div className="establishment-profile mx-auto w-full max-w-6xl space-y-6">
       <div className="print-only print-profile-head">
         <p className="print-brand">Afghanistan Food and Drug Authority · Monitoring &amp; inspection</p>
         <h1>{establishment.name}</h1>
-        <p>
-          {t(choiceLabel(establishment.kind))} ·{" "}
-          {locationName(establishment.province_name, establishment.province_name_local)}
-        </p>
+        <p>{profileSubtitle}</p>
       </div>
-      <div className="print:hidden">
-        <AppTitle
+      <div className="print:hidden sticky top-0 z-40">
+        <PageSection
+          className="!py-0"
           title={establishment.name}
-          description={`${t(choiceLabel(establishment.kind))} · ${locationName(establishment.province_name, establishment.province_name_local)}`}
-          others={
+          description={compactHeader ? undefined : profileSubtitle}
+          headingLevel={1}
+          contentClassName="hidden"
+          showDivider={false}
+          headerClassName={compactHeader ? "py-2" : "py-4"}
+          actions={
             <ActionsMenu
               label={t("More actions")}
               items={[
@@ -224,53 +259,22 @@ export default function EstablishmentDetailPage() {
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
-          <PageSection
-            title={t("Location")}
-            description={t("Address and map for this establishment.")}
-          >
-            <dl className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
-              <div>
-                <dt className="text-muted-foreground mb-1.5 text-[13px]">{t("Province")}</dt>
-                <dd className="text-[15px] break-words" dir="auto">
-                  {locationName(
-                    establishment.province_name,
-                    establishment.province_name_local,
-                  ) || "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground mb-1.5 text-[13px]">{t("District")}</dt>
-                <dd className="text-[15px] break-words" dir="auto">
-                  {districtName(
-                    establishment.district_name,
-                    establishment.district_name_local,
-                  ) || "—"}
-                </dd>
-              </div>
-              <div className="sm:col-span-2">
-                <dt className="text-muted-foreground mb-1.5 text-[13px]">{t("Address")}</dt>
-                <dd className="text-[15px] leading-relaxed break-words" dir="auto">
-                  {localizeAddress(establishment.address) || "—"}
-                </dd>
-              </div>
-            </dl>
-            {location && (
-              <div className="mt-5">
-                <DeferredMap
-                  location={location}
-                  name={establishment.name}
-                  address={establishment.address}
-                />
-              </div>
-            )}
-          </PageSection>
+          {location && (
+            <PageSection
+              className="!p-0 overflow-hidden"
+              contentClassName="overflow-hidden !p-0"
+            >
+              <DeferredMap
+                location={location}
+                name={establishment.name}
+                address={establishment.address}
+              />
+            </PageSection>
+          )}
 
           {licensingLink && permissions.includes("establishments.view_sourcelink") ? (
             <PageSection
               title={t("Licensing details")}
-              description={t(
-                "Establishment identity, license, location, ownership and technical staff from Licensing.",
-              )}
               actions={
                 <Link
                   className="text-link print:hidden"
@@ -288,7 +292,12 @@ export default function EstablishmentDetailPage() {
                   onRetry={() => licensing.refetch()}
                 />
               ) : licensing.data ? (
-                <SourceDetails data={licensing.data} stacked showLocationMap={false} />
+                <SourceDetails
+                  data={licensing.data}
+                  stacked
+                  showLocationMap={false}
+                  excludeSections={["Location"]}
+                />
               ) : null}
             </PageSection>
           ) : null}

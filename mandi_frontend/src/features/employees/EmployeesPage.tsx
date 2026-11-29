@@ -37,7 +37,6 @@ export default function EmployeesPage() {
       <PageSection
         headingLevel={1}
         title={t("Employees")}
-        description={t("Employee directory")}
         actions={
           <Can permission="accounts.add_user">
             <CreateButton onClick={() => setOpen(true)} label={t("Add employee")} />

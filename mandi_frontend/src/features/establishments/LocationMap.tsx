@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AttributionControl,
@@ -8,21 +8,28 @@ import {
   Popup,
 } from "maplibre-gl";
 import { useApiQuery } from "@/features/shared/api";
-import { localizeAddress, pharmacyTypeLabel } from "@/features/shared/labels";
-import { useDistrictName } from "@/features/establishments/registry";
+import { useLocationName } from "@/features/establishments/registry";
+import {
+  formatAddress1,
+  localizedAddressValue,
+  type AddressFieldValue,
+} from "@/features/establishments/address";
 import { useParams } from "react-router";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 type PopupItem = {
   name: string;
-  address?: string | null;
-  province?: string | null;
-  district?: string | null;
-  house_number?: string | null;
-  floor?: string | null;
-  market?: string | null;
-  landmark?: string | null;
-  pharmacy_type?: string | number | null;
+  address?: AddressFieldValue;
+  province?: AddressFieldValue;
+  province_local?: AddressFieldValue;
+  district?: AddressFieldValue;
+  district_local?: AddressFieldValue;
+  neighborhood?: AddressFieldValue;
+  village?: AddressFieldValue;
+  house_number?: AddressFieldValue;
+  floor?: AddressFieldValue;
+  market?: AddressFieldValue;
+  landmark?: AddressFieldValue;
   href?: string;
 };
 
@@ -40,7 +47,7 @@ export default function LocationMap({
   address?: string | null;
 }) {
   const { t, i18n } = useTranslation();
-  const districtName = useDistrictName();
+  const locationName = useLocationName();
   const { id } = useParams();
   const nearby = useApiQuery<{ results: NearbyRow[]; count: number }>(
     ["nearby-establishments"],
@@ -50,57 +57,61 @@ export default function LocationMap({
   const mapRef = useRef<Map | null>(null);
   const currentMarkerRef = useRef<Marker | null>(null);
   const container = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
   const buildPopup = useCallback(
     (item: PopupItem) => {
       const content = document.createElement("div");
-      content.dir = "auto";
-      content.className = "min-w-56 overflow-hidden text-sm text-slate-900";
+      content.dir = i18n.language === "en" ? "ltr" : "rtl";
+      content.className = "w-full min-w-0 space-y-3 text-sm text-slate-900";
       const title = document.createElement(item.href ? "a" : "span");
+      title.dir = "auto";
       title.textContent = item.name || t("Establishment");
       if (item.href && title instanceof HTMLAnchorElement) {
         title.href = item.href;
-        title.className = "font-semibold text-sky-700 hover:underline";
+        title.className = "block text-base font-semibold leading-6 text-sky-700 hover:underline";
       } else {
-        title.className = "font-semibold";
+        title.className = "block text-base font-semibold leading-6";
       }
-      const addressText = document.createElement("span");
-      const addressParts = [
-        item.house_number,
-        item.floor,
-        item.market,
-        item.landmark,
-      ].filter(Boolean) as string[];
-      const separator = i18n.language === "en" ? ", " : "، ";
-      addressText.textContent =
-        (addressParts.length ? addressParts.join(separator) : localizeAddress(item.address)) || "—";
-      const rows: { label: string; value: string | HTMLElement }[] = [
-        { label: t("Name"), value: title },
-        { label: t("Province"), value: item.province || "—" },
-        { label: t("District"), value: districtName(item.district) || "—" },
-        { label: t("House number"), value: item.house_number || "—" },
-        { label: t("Floor"), value: item.floor || "—" },
-        { label: t("Market"), value: item.market || "—" },
-        { label: t("Address"), value: addressText },
+      const address1 = formatAddress1(
         {
-          label: t("Pharmacy type"),
-          value: pharmacyTypeLabel(item.pharmacy_type) || "—",
+          province: locationName(
+            localizedAddressValue(item.province, i18n.language),
+            localizedAddressValue(item.province_local, i18n.language),
+          ),
+          district: locationName(
+            localizedAddressValue(item.district, i18n.language),
+            localizedAddressValue(item.district_local, i18n.language),
+          ),
+          village: item.village,
+          market: item.market,
+          floor: item.floor,
+          house_number: item.house_number,
         },
-      ];
-      for (const [index, lineItem] of rows.entries()) {
+        i18n.language,
+        t,
+      );
+      const createAddressLine = (labelText: string, valueText: string) => {
         const line = document.createElement("div");
-        line.className = `grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] items-start gap-3 px-3 py-2 ${
-          index % 2 === 0 ? "bg-slate-50" : "bg-white"
-        } ${index > 0 ? "border-t border-slate-200" : ""}`;
+        line.className = "grid gap-1 border-t border-slate-200 pt-2 first:border-0 first:pt-0";
         const label = document.createElement("span");
-        label.className = "text-xs leading-5 text-slate-500";
-        label.textContent = lineItem.label;
+        label.className = "text-xs font-medium leading-5 text-slate-500";
+        label.textContent = labelText;
         const value = document.createElement("span");
-        value.className = "font-semibold leading-5 break-words text-slate-900";
-        value.append(lineItem.value);
+        value.className = "break-words text-sm leading-6 text-slate-800";
+        value.dir = "auto";
+        value.textContent = valueText || "—";
         line.append(label, value);
-        content.append(line);
-      }
+        return line;
+      };
+      content.append(title);
+      content.append(createAddressLine(t("Address 1"), address1));
+      content.append(
+        createAddressLine(
+          t("Address 2"),
+          localizedAddressValue(item.landmark, i18n.language) ||
+            localizedAddressValue(item.neighborhood, i18n.language) ||
+            "—",
+        ),
+      );
       const popup = new Popup({
         offset: 25,
         className: "establishment-map-popup",
@@ -111,7 +122,7 @@ export default function LocationMap({
       });
       return popup;
     },
-    [districtName, i18n.language, t],
+    [i18n.language, locationName, t],
   );
   useEffect(() => {
     if (!container.current) return;
@@ -157,11 +168,10 @@ export default function LocationMap({
       currentElement.style.zIndex = "5";
       currentElement.setAttribute("data-current-establishment", "true");
       map.addControl(new NavigationControl({ showCompass: false }), "top-right");
-      map.on("error", () => setFailed(true));
       observer = new ResizeObserver(() => map?.resize());
       observer.observe(container.current);
     } catch {
-      setFailed(true);
+      // Keep the map card unobstructed if the map library cannot initialize.
     }
     return () => {
       observer?.disconnect();
@@ -190,8 +200,7 @@ export default function LocationMap({
           .setLngLat([row.longitude, row.latitude])
           .setPopup(
             buildPopup({
-              name: row.name,
-              address: row.address,
+              ...row,
               href: `/establishments/${encodeURIComponent(row.id)}`,
             }),
           )
@@ -204,22 +213,14 @@ export default function LocationMap({
     return () => markers.forEach((marker) => marker.remove());
   }, [nearby.data, id, latitude, longitude, buildPopup]);
   return (
-    <div>
+    <div className="h-full w-full">
       <div
         ref={container}
         role="region"
         aria-label={t("Establishment location")}
-        className="h-64 w-full overflow-hidden rounded-lg border"
+        className="h-full w-full overflow-hidden"
         dir="ltr"
       />
-      <p className="text-muted-foreground mt-2 text-sm">
-        {t("Blue: selected establishment. Orange: nearby establishments within 1 km.")}
-      </p>
-      {failed && (
-        <p role="status" className="text-muted-foreground mt-2 text-sm">
-          {t("The map could not load. Check your connection.")}
-        </p>
-      )}
     </div>
   );
 }

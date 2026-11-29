@@ -52,9 +52,13 @@ export function DeferredMap({
     Math.abs(location.longitude) > 180
   )
     return null;
-  const placeholder = <p className="text-muted-foreground p-4 text-sm">{t("Loading map…")}</p>;
+  const placeholder = (
+    <p className="text-muted-foreground flex h-80 items-center justify-center text-sm">
+      {t("Loading map…")}
+    </p>
+  );
   return (
-    <div ref={container} className="min-h-64">
+    <div ref={container} className="h-80 w-full">
       {visible ? (
         <Suspense fallback={placeholder}>
           <LocationMap {...location} name={name} address={address} />
@@ -250,19 +254,24 @@ export default function SourceDetails({
   data,
   stacked = false,
   showLocationMap = true,
+  excludeSections = [],
 }: {
   data: SourceDetail;
   stacked?: boolean;
   showLocationMap?: boolean;
+  excludeSections?: string[];
 }) {
   const { t } = useTranslation();
+  const sections = data.sections.filter(
+    (section) => !excludeSections.includes(section.title),
+  );
   return (
     <div className="space-y-5">
       {data.notice && <p className="text-muted-foreground text-sm">{t(data.notice)}</p>}
-      {!!data.sections.length &&
+      {!!sections.length &&
         (stacked ? (
           <div className="divide-border divide-y">
-            {data.sections.map((section, index) => (
+            {sections.map((section, index) => (
               <section key={index} className="space-y-4 py-5 first:pt-0 last:pb-0">
                 <h3 className="text-lg font-semibold">{t(section.title)}</h3>
                 <SectionFields section={section} showLocationMap={showLocationMap} />
@@ -272,13 +281,13 @@ export default function SourceDetails({
         ) : (
           <Tabs key={data.application_id} defaultValue="section-0">
             <TabsList aria-label={t("Source details")}>
-              {data.sections.map((section, index) => (
+              {sections.map((section, index) => (
                 <TabsTrigger key={index} value={`section-${index}`}>
                   {t(section.title)}
                 </TabsTrigger>
               ))}
             </TabsList>
-            {data.sections.map((section, index) => (
+            {sections.map((section, index) => (
               <TabsContent key={index} value={`section-${index}`} className="space-y-4 pt-4">
                 <h3 className="text-lg font-semibold">{t(section.title)}</h3>
                 <SectionFields section={section} showLocationMap={showLocationMap} />

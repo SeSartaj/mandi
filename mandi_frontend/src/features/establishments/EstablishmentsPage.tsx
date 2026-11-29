@@ -1,4 +1,3 @@
-import RegistrySyncStatus from "./RegistrySyncStatus";
 import RegistryImport from "./RegistryImport";
 import {
   useEstablishmentKinds,
@@ -70,7 +69,6 @@ export default function EstablishmentsPage() {
 
   return (
     <div className="space-y-6">
-      <RegistrySyncStatus />
       <PageSection
         headingLevel={1}
         title={kind ? `${t(choiceLabel(kind))} · ${t("Establishments")}` : t("Establishments")}

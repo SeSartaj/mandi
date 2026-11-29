@@ -402,7 +402,17 @@ class NearbyEstablishments(APIView):
                 source="licensing", establishment_id__in=candidate_ids
             ).values_list("establishment_id", "details")
         )
-        for obj in candidates.select_related("province", "district").only("id", "name", "address", "latitude", "longitude", "province__name", "district__name").iterator(chunk_size=500):
+        for obj in candidates.select_related("province", "district").only(
+            "id",
+            "name",
+            "address",
+            "latitude",
+            "longitude",
+            "province__name",
+            "province__name_local",
+            "district__name",
+            "district__name_local",
+        ).iterator(chunk_size=500):
             lat, lon = obj.latitude, obj.longitude
             if not math.isfinite(lat) or not math.isfinite(lon) or abs(lat) > 90 or abs(lon) > 180:
                 continue
@@ -415,7 +425,11 @@ class NearbyEstablishments(APIView):
                     "name": obj.name,
                     "address": obj.address,
                     "province": obj.province.name if obj.province else licensing.get("province", ""),
+                    "province_local": obj.province.name_local if obj.province else "",
                     "district": obj.district.name if obj.district else licensing.get("district", ""),
+                    "district_local": obj.district.name_local if obj.district else "",
+                    "neighborhood": licensing.get("neighborhood", ""),
+                    "village": licensing.get("village", ""),
                     "house_number": licensing.get("house_number", ""),
                     "floor": licensing.get("floor", ""),
                     "market": licensing.get("market", ""),

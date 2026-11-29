@@ -124,11 +124,6 @@ def source_detail(actor, establishment_id, source, include_sensitive=None):
             location = next((section["location"] for section in sections if section.get("location")), None)
             details = {key: value for key, value in link.details.items() if key != "location"}
 
-            def plain(value):
-                if isinstance(value, dict):
-                    return value.get("name_fa") or value.get("name_en") or value.get("name_ps") or ""
-                return str(value or "")
-
             location_section = next(
                 (section for section in sections if section.get("title") == "Location"), None
             )
@@ -149,7 +144,8 @@ def source_detail(actor, establishment_id, source, include_sensitive=None):
             ):
                 value = fields.get(label)
                 if value not in (None, "", {}, []):
-                    details[key] = plain(value)
+                    # Keep multilingual source values intact for locale-aware map popups.
+                    details[key] = value
             establishment_section = next(
                 (section for section in sections if section.get("title") == "Establishment"),
                 None,

@@ -170,6 +170,28 @@ export type EstablishmentType = {
   name: string;
   is_active: boolean;
 };
+export type DashboardSummary = {
+  establishment_count: number;
+  employee_count: number | null;
+  submission_count: number;
+  submissions_today: number;
+  submissions_this_week: number;
+  submissions_this_month: number;
+  submission_series: { date: string; count: number }[];
+  establishment_types: {
+    code: string;
+    name: string;
+    total: number;
+    inspected: number;
+  }[];
+};
+export type DashboardEmployeeActivity = {
+  id: number;
+  name: string;
+  username: string;
+  position: string;
+  submission_count: number;
+};
 export type ChecklistQuestion = {
   name: string;
   label: string;

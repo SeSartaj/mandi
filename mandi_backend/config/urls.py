@@ -8,6 +8,7 @@ from .api.establishments import NearbyEstablishments, RegistryCatalog, RegistryI
 from .schema import Schema
 from .api.checklists import ChecklistDownload
 from .api.accounts import EmployeeDetail
+from .api.dashboard import DashboardEmployeeActivity, DashboardSummary
 from .api.collection import CollectionSync, CollectionSubmissions, CollectionSubmissionDetail, CollectorAccess, CollectionAttachment, CollectionProjects, EntitySync, ChecklistQuestions, EstablishmentSubmissionGroups
 
 
@@ -22,6 +23,8 @@ def health(request):
 
 
 urlpatterns = [
+    path("api/v1/dashboard/summary/", DashboardSummary.as_view()),
+    path("api/v1/dashboard/employee-activity/", DashboardEmployeeActivity.as_view()),
     path("api/v1/establishments/nearby/", NearbyEstablishments.as_view()),
     path("api/v1/registry/sync/", RegistrySyncStatus.as_view()),
     path("api/v1/registry/systems/", RegistrySystems.as_view()),

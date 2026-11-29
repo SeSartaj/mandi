@@ -7,13 +7,16 @@ type Props = {
   description?: ReactNode;
   actions?: ReactNode;
   children?: ReactNode;
+  className?: string;
   contentClassName?: string;
   headerClassName?: string;
+  showDivider?: boolean;
   compound?: boolean;
   headingLevel?: 1 | 2;
 };
 type HeaderProps = React.ComponentProps<typeof CardHeader> & {
   positionMode?: "default" | "centered";
+  divider?: boolean;
 };
 type Compound = FC<Props> & {
   Header: FC<HeaderProps>;
@@ -24,7 +27,7 @@ type Compound = FC<Props> & {
   Divider: FC<{ className?: string }>;
 };
 
-const Header = (({ className, positionMode = "default", ...props }) => (
+const Header = (({ className, positionMode = "default", divider = true, ...props }) => (
   <>
     <CardHeader
       {...props}
@@ -36,7 +39,7 @@ const Header = (({ className, positionMode = "default", ...props }) => (
         className,
       )}
     />
-    <Divider />
+    {divider && <Divider />}
   </>
 )) as Compound["Header"];
 const Divider = (({ className }) => (
@@ -54,15 +57,17 @@ const PageSectionBase: FC<Props> = ({
   description,
   actions,
   children,
+  className,
   contentClassName,
   headerClassName,
+  showDivider = true,
   compound = false,
   headingLevel = 2,
 }) => (
-  <Card className="gap-0">
+  <Card className={cn("gap-0", className)}>
     {title || description || actions ? (
       <>
-        <Header className={headerClassName}>
+        <Header className={headerClassName} divider={showDivider}>
           <div className="min-w-0 space-y-1.5">
             {title &&
               (headingLevel === 1 ? (
