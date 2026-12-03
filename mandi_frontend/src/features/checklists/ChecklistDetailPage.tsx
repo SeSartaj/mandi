@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ExternalLink, RefreshCw, Search } from "lucide-react";
+import { ExternalLink, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
@@ -137,9 +137,7 @@ export default function ChecklistDetailPage() {
         </div>
       ) : null}
 
-      <PageSection
-        title={t("Submissions")}
-      >
+      <PageSection title={t("Submissions")}>
         <div className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
             <div className="relative min-w-0 flex-1 basis-60">
@@ -213,6 +211,8 @@ export default function ChecklistDetailPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("Submitted")}</TableHead>
+                  <TableHead>{t("Started")}</TableHead>
+                  <TableHead>{t("Finished")}</TableHead>
                   <TableHead>{t("Establishment")}</TableHead>
                   <TableHead>{t("Form version")}</TableHead>
                   <TableHead>{t("Score")}</TableHead>
@@ -226,6 +226,12 @@ export default function ChecklistDetailPage() {
                       <Link className="entity-link" to={`/submissions/${submission.id}`}>
                         <SystemDateTime value={submission.submitted_at} includeTime />
                       </Link>
+                    </TableCell>
+                    <TableCell>
+                      <SystemDateTime value={submission.entry?.started_at} includeTime />
+                    </TableCell>
+                    <TableCell>
+                      <SystemDateTime value={submission.entry?.finished_at} includeTime />
                     </TableCell>
                     <TableCell>
                       {submission.establishment_id ? (
@@ -261,7 +267,7 @@ export default function ChecklistDetailPage() {
                 ))}
                 {rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground py-8 text-center">
+                    <TableCell colSpan={7} className="text-muted-foreground py-8 text-center">
                       {filtersActive
                         ? t("No submissions match these filters.")
                         : t("No submissions yet. Press Sync submissions to pull new forms.")}

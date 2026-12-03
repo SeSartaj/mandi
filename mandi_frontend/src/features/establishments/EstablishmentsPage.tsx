@@ -6,18 +6,19 @@ import {
   useDistrictName,
 } from "@/features/establishments/registry";
 import { CreateButton } from "@/components/public/ActionButton";
-import { useMemo, useState } from "react";
-import { ChevronDown, Search, SlidersHorizontal, Tags } from "lucide-react";
+import { useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Search, SlidersHorizontal, Tags } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
 import { Can } from "@/components/Can";
 import { PageSection } from "@/components/PageSection";
 import { AppDialog } from "@/components/public/AppDialog";
-import { AppSelect } from "@/components/public/AppSelect";
+import { Select } from "@/components/ui/custom/Select";
 import AppTable from "@/components/public/AppTable";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
+import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -31,18 +32,27 @@ import { useTablePageSize } from "@/hooks/useTablePageSize";
 import type { Establishment, Page } from "@/lib/api";
 import { errorMessage } from "@/lib/api";
 
+type DistrictFilterOption = {
+  value: string;
+  name: string;
+  name_local: string;
+  province_name: string;
+  province_name_local: string;
+};
+
 export default function EstablishmentsPage() {
   const { t } = useTranslation();
   const establishmentKinds = useEstablishmentKinds();
   const locationName = useLocationName();
   const districtName = useDistrictName();
-  const { provinces, districts } = useLocations();
+  const { provinces } = useLocations();
   const { params, update, page, setPage } = useListParams();
   const search = params.get("search") ?? "";
   const debouncedSearch = useDebouncedValue(search, 300);
   const kind = params.get("kind") ?? "";
   const province = params.get("province") ?? "";
   const district = params.get("district") ?? "";
+  const ordering = params.get("ordering") ?? "";
   const [advanced, setAdvanced] = useState(Boolean(province || district));
   const [pageSize, setPageSize] = useTablePageSize();
   const [open, setOpen] = useState(false);
@@ -52,13 +62,16 @@ export default function EstablishmentsPage() {
     kind,
     province,
     district,
+    ordering,
     page,
     page_size: pageSize,
-  });
+  }, { keepPreviousData: true });
 
-  const districtOptions = useMemo(
-    () => districts.filter((item) => !province || String(item.province_id) === province),
-    [districts, province],
+  const districtOptions = useApiQuery<DistrictFilterOption[]>(
+    ["establishment-district-options"],
+    "/establishments/district-options/",
+    { province },
+    { enabled: advanced },
   );
   const advancedCount = [province, district].filter(Boolean).length;
   const hasFilters = Boolean(search || kind || province || district);
@@ -66,6 +79,22 @@ export default function EstablishmentsPage() {
   const rows = data.data?.results ?? [];
   const count = data.data?.count ?? 0;
   const totalPages = pageCount(count, pageSize);
+  const sortHeader = (field: "inspection_count" | "last_inspection_at", label: string) => {
+    const active = ordering === field || ordering === `-${field}`;
+    const descending = ordering === `-${field}`;
+    const SortIcon = active ? (descending ? ArrowDown : ArrowUp) : ArrowUpDown;
+    return (
+      <TableHead aria-sort={active ? (descending ? "descending" : "ascending") : "none"}>
+        <button
+          type="button"
+          className="focus-visible:ring-ring flex items-center gap-1 rounded-sm py-2 text-start focus-visible:ring-2 focus-visible:outline-none"
+          onClick={() => update({ ordering: active && !descending ? `-${field}` : field })}
+        >
+          {t(label)} <SortIcon className={active ? "size-3" : "size-3 opacity-40"} aria-hidden="true" />
+        </button>
+      </TableHead>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -89,6 +118,7 @@ export default function EstablishmentsPage() {
         }
       >
         <div className="space-y-4">
+          <div className="space-y-4 rounded-lg border p-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-0 flex-1 basis-60">
               <Search className="text-muted-foreground absolute start-3 top-1/2 size-4 -translate-y-1/2" />
@@ -102,8 +132,8 @@ export default function EstablishmentsPage() {
                 placeholder={t("Search establishments")}
               />
             </div>
-            <AppSelect
-              label={t("All types")}
+            <Select
+              placeholder={t("All types")}
               value={kind || "__all__"}
               onChange={(value) => {
                 update({ kind: value === "__all__" ? "" : String(value) });
@@ -124,32 +154,30 @@ export default function EstablishmentsPage() {
             >
               <SlidersHorizontal />
               {t("Advanced filters")}
-              {advancedCount ? ` (${advancedCount})` : null}
+              <span className={advancedCount ? "inline-block min-w-5" : "invisible inline-block min-w-5"}>({advancedCount})</span>
               <ChevronDown
                 className={advanced ? "size-4 rotate-180 transition-transform" : "size-4 transition-transform"}
               />
             </Button>
-            {hasFilters && (
               <Button
                 variant="ghost"
+                disabled={!hasFilters}
                 onClick={() => update({ search: "", kind: "", province: "", district: "" })}
               >
                 {t("Clear filters")}
               </Button>
-            )}
           </div>
 
-          {advanced && (
             <div
               id="establishment-advanced-filters"
-              className="bg-muted/20 grid gap-4 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-3"
+              className={advanced ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-3" : "hidden"}
             >
               <div className="space-y-1.5">
                 <span className="text-muted-foreground block text-xs font-medium">
                   {t("Province")}
                 </span>
-                <AppSelect
-                  label={t("All provinces")}
+                <Select
+                  placeholder={t("All provinces")}
                   className="w-full"
                   value={province || "__all__"}
                   onChange={(value) =>
@@ -168,24 +196,25 @@ export default function EstablishmentsPage() {
                 <span className="text-muted-foreground block text-xs font-medium">
                   {t("District")}
                 </span>
-                <AppSelect
-                  label={t("All districts")}
+                <Select
+                  placeholder={t("All districts")}
                   className="w-full"
                   value={district || "__all__"}
-                  onChange={(value) =>
-                    update({ district: value === "__all__" ? "" : String(value) })
-                  }
+                  busy={districtOptions.isFetching}
+                  onChange={(value) => update({ district: value === "__all__" ? "" : String(value) })}
                   options={[
                     { value: "__all__", label: t("All districts") },
-                    ...districtOptions.map((item) => ({
-                      value: String(item.id),
-                      label: districtName(item.name, item.name_local),
+                    ...(districtOptions.data ?? []).map((item) => ({
+                      value: item.value,
+                      label: province
+                        ? districtName(item.name, item.name_local)
+                        : `${locationName(item.province_name, item.province_name_local)} · ${districtName(item.name, item.name_local)}`,
                     })),
                   ]}
                 />
               </div>
             </div>
-          )}
+          </div>
 
           {data.isPending ? (
             <AppLoader label={t("Loading…")} className="py-10" />
@@ -212,6 +241,8 @@ export default function EstablishmentsPage() {
                   <TableHead>{t("Type")}</TableHead>
                   <TableHead>{t("Province")}</TableHead>
                   <TableHead>{t("District")}</TableHead>
+                  {sortHeader("inspection_count", "Total inspections")}
+                  {sortHeader("last_inspection_at", "Last inspection")}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -235,11 +266,15 @@ export default function EstablishmentsPage() {
                         establishment.district_name_local,
                       ) || "—"}
                     </TableCell>
+                    <TableCell>{(establishment.inspection_count ?? 0).toLocaleString()}</TableCell>
+                    <TableCell>
+                      <SystemDateTime value={establishment.last_inspection_at ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kabul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(establishment.last_inspection_at)) : null} />
+                    </TableCell>
                   </TableRow>
                 ))}
                 {rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-muted-foreground py-8 text-center">
+                    <TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
                       {t("No records found.")}
                     </TableCell>
                   </TableRow>

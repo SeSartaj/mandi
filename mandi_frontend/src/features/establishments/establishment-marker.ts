@@ -15,13 +15,20 @@ const markerSvgs: Record<string, string> = {
   clinic,
 };
 
-export function createEstablishmentMarker(kind: string, name: string) {
+export function setEstablishmentMarkerSelected(element: HTMLElement, selected: boolean) {
+  element.setAttribute("data-selected", String(selected));
+  element.setAttribute("aria-current", selected ? "location" : "false");
+  element.style.zIndex = selected ? "5" : "1";
+}
+
+export function createEstablishmentMarker(kind: string, name: string, selected = false) {
   const button = document.createElement("div");
   button.setAttribute("role", "button");
   button.tabIndex = 0;
   button.className = "establishment-map-marker";
   button.setAttribute("aria-label", name);
   button.title = name;
+  setEstablishmentMarkerSelected(button, selected);
   // Handle keydown so Enter/Space activate exactly once, including browsers
   // that do not dispatch the legacy keypress event used by MapLibre.
   button.addEventListener("keydown", (event) => {

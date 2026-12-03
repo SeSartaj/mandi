@@ -49,6 +49,9 @@ type ExternalSystem = {
   can_sync: boolean;
   states: SyncState[];
   full_sync: FullSync | null;
+  linked_count: number;
+  source_total: number | null;
+  location_review: { provinces: number; districts: number };
 };
 
 type SystemsResponse = {
@@ -217,13 +220,27 @@ export default function ExternalSystemsPage() {
                             {error}
                           </span>
                         )}
-                        {complete?.state === "done" && (
+                        {system.syncable && (
+                          <span className="text-muted-foreground mt-1 block text-xs">
+                            {t("Linked in Mandi: {{count}}", { count: system.linked_count })}
+                            {" · "}
+                            {system.source_total === null
+                              ? t("Source total unavailable")
+                              : t("Last reported source total: {{count}}", { count: system.source_total })}
+                          </span>
+                        )}
+                        {(complete?.state === "done" || complete?.state === "failed") && (
                           <span className="text-muted-foreground mt-1 block text-xs">
                             {t("Full sync: {{created}} created, {{updated}} updated, {{failed}} failed.", {
                               created: complete.result.created ?? 0,
                               updated: complete.result.updated ?? 0,
                               failed: complete.result.failed ?? 0,
                             })}
+                          </span>
+                        )}
+                        {(system.location_review.provinces > 0 || system.location_review.districts > 0) && (
+                          <span className="mt-1 block text-xs text-muted-foreground">
+                            {t("Location review: {{provinces}} provinces, {{districts}} districts.", system.location_review)}
                           </span>
                         )}
                         {complete?.state === "failed" && (

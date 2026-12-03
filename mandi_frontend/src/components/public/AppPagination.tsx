@@ -10,7 +10,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import { AppSelect } from "@/components/public/AppSelect";
+import { Select } from "@/components/ui/custom/Select";
 import { useLocale, useTranslations } from "@/i18n/useTranslations";
 import { isRTL } from "@/config/languages";
 import { cn } from "@/lib/utils";
@@ -92,8 +92,8 @@ export default function AppPagination({
     <Pagination className="flex justify-end">
       <PaginationContent className="w-full flex-wrap items-center justify-center gap-2 md:justify-between">
         <li>
-          <AppSelect
-            label={`${pageSize}/${t("page")}`}
+          <Select
+            placeholder={`${pageSize}/${t("page")}`}
             value={pageSize}
             options={options.map((size) => ({ value: size, label: `${size}/${t("page")}` }))}
             onChange={(value) => changeSize(Number(value))}

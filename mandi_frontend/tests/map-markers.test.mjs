@@ -13,6 +13,8 @@ export class Marker {
   constructor(options) { this.options=options; this.element=options.element??{style:{},setAttribute(){}}; Marker.instances.push(this); }
   setPopup(popup) { this.popup=popup; return this; }
   getElement() { return this.element; }
+  getPopup() { return this.popup; }
+  togglePopup() { this.popup.isOpen() ? this.popup.remove() : this.popup.open(); return this; }
   setLngLat(coordinates) { this.coordinates=coordinates; return this; }
   addTo(map) { this.map=map; return this; }
   remove() { this.removed=true; this.popup?.remove(); }
@@ -28,96 +30,84 @@ const {createEstablishmentMarker} = await import(path.join(out,'element.mjs'));
 let source = await fs.readFile(path.join(root,'src/features/establishments/map-markers.ts'),'utf8');
 source = source.replace('"maplibre-gl"','"./maplibre.mjs"').replace('"./establishment-marker"','"./element.mjs"');
 await fs.writeFile(path.join(out,'markers.mjs'),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2023}}).outputText);
-const {createEstablishmentMarkers} = await import(path.join(out,'markers.mjs'));
+const {createEstablishmentMarkers,UNCLUSTERED_ZOOM} = await import(path.join(out,'markers.mjs'));
 const {Marker} = await import(path.join(out,'maplibre.mjs'));
 const row = {id:'a',name:'Pharmacy',kind:'pharmacy',latitude:34.5,longitude:69.2};
-const point = {geometry:{type:'Point',coordinates:[69.2,34.5]},properties:{id:'a'}};
 function setup() {
   Marker.instances=[];
+  globalThis.requestAnimationFrame=callback=>callback();
   globalThis.document={createElement:()=>({style:{},attributes:{},setAttribute(key,value){this.attributes[key]=value;},querySelector(){return {setAttribute(){}};},addEventListener(type,cb){this[type]=cb;}})};
-  const pending=[], listeners=new Map(), errors=[], movements=[];
-  const source={setData(data){return new Promise((resolve,reject)=>pending.push({data,resolve,reject}));},getClusterExpansionZoom:async()=>16};
-  const map={features:[],zoom:10,getZoom(){return this.zoom;},getSource:()=>source,isSourceLoaded:()=>true,querySourceFeatures(){return this.features;},on:(type,cb)=>listeners.set(type,cb),off:(type)=>listeners.delete(type),easeTo:options=>movements.push(options)};
-  const buildPopup=()=>({listeners:{},on(type,cb){this.listeners[type]=cb;return this;},remove(){this.closed=true;}});
+  const errors=[], movements=[];
+  const map={zoom:10,getZoom(){return this.zoom;},easeTo:options=>movements.push(options),fitBounds:(bounds,options)=>movements.push({bounds,...options})};
+  const buildPopup=()=>({listeners:{},opened:false,on(type,cb){(this.listeners[type]??=[]).push(cb);return this;},emit(type){for(const callback of this.listeners[type]??[])callback();},isOpen(){return this.opened;},getElement(){return null;},open(){this.opened=true;this.emit('open');},remove(){this.opened=false;this.closed=true;this.emit('close');}});
   const controller=createEstablishmentMarkers(map,error=>{if(error)errors.push(error);});
-  return {controller,map,pending,listeners,errors,buildPopup,movements};
+  return {controller,map,errors,buildPopup,movements};
 }
-const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const area={id:'grid:1:2',count:31234,longitude:69.2,latitude:34.5,west:69.1,south:34.4,east:69.3,north:34.6};
 
-test('native markers deduplicate source tiles, preserve unchanged popups and clean up filtered points',async()=>{
+test('point markers deduplicate records, preserve unchanged popups and clean up filtered points',()=>{
   const s=setup();
-  s.controller.setRows([row],s.buildPopup);
-  s.map.features=[point,point]; s.pending.shift().resolve(); await flush();
+  s.controller.setRows([row,row],s.buildPopup);
   assert.equal(Marker.instances.length,1);
-  const marker=Marker.instances[0]; marker.popup.listeners.open();
-  s.controller.setRows([{...row}],s.buildPopup); s.pending.shift().resolve(); await flush();
+  const marker=Marker.instances[0]; marker.popup.open();
+  s.controller.setRows([{...row}],s.buildPopup);
   assert.equal(Marker.instances.length,1);
   assert.equal(marker.removed,undefined);
+  assert.equal(marker.popup.isOpen(),true);
   s.controller.setRows([],s.buildPopup);
   assert.equal(marker.removed,true);
   assert.equal(marker.popup.closed,true);
-  s.map.features=[]; s.pending.shift().resolve(); await flush();
-  s.controller.remove(); assert.equal(s.listeners.size,0);
+  s.controller.remove();
 });
 
-test('stale worker completions and failures cannot restore old markers or errors',async()=>{
+test('area markers display complete server counts and zoom using the latest bounds',()=>{
   const s=setup();
-  s.controller.setRows([row],s.buildPopup);
+  s.controller.setRows([],s.buildPopup,undefined,[area]);
+  const marker=Marker.instances[0];
+  assert.equal(marker.element.textContent,'31234');
+  assert.equal(marker.element.attributes['aria-label'],'31234');
+  marker.element.click({stopPropagation(){}});
+  assert.deepEqual(s.movements,[{bounds:[[69.1,34.4],[69.3,34.6]],padding:64,maxZoom:22}]);
+  s.controller.setRows([],s.buildPopup,undefined,[{...area,count:7,west:69.15,longitude:69.25}]);
+  assert.equal(Marker.instances.length,1);
+  assert.equal(marker.element.textContent,'7');
+  assert.deepEqual(marker.coordinates,[69.25,34.5]);
+  marker.element.click({stopPropagation(){}});
+  assert.equal(s.movements[1].bounds[0][0],69.15);
   s.controller.setRows([],s.buildPopup);
-  s.map.features=[point]; s.pending[0].resolve(); await flush();
-  assert.equal(Marker.instances.length,0);
-  s.map.features=[]; s.pending[1].resolve(); await flush();
-  assert.equal(Marker.instances.length,0);
-  s.controller.setRows([row],s.buildPopup);
-  s.controller.remove(); s.pending[2].reject(new Error('disposed source')); await flush();
-  assert.deepEqual(s.errors,[]);
-  assert.equal(Marker.instances.length,0);
-});
-
-test('cluster buttons use native expansion zoom and ignore responses after filtering',async()=>{
-  const s=setup();
-  s.controller.setRows([row],s.buildPopup);
-  s.map.features=[{geometry:point.geometry,properties:{cluster:true,cluster_id:1,point_count:2,point_count_abbreviated:2}}];
-  s.pending[0].resolve(); await flush();
-  assert.equal(Marker.instances.length,1);
-  const button=Marker.instances[0].element;
-  assert.equal(button.type,'button'); assert.equal(button.textContent,'2');
-  button.click({stopPropagation(){}}); await flush();
-  assert.deepEqual(s.movements,[{center:[69.2,34.5],zoom:16}]);
-  button.click({stopPropagation(){}});
-  s.controller.setRows([],s.buildPopup); await flush();
-  assert.equal(s.movements.length,1);
-  s.controller.remove(); delete globalThis.document;
-});
-
-test('source errors are reported and a later update can recover',async()=>{
-  const s=setup();
-  s.controller.setRows([row],s.buildPopup);
-  s.pending[0].reject(new Error('worker unavailable')); await flush();
-  assert.equal(s.errors.length,1);
-  s.controller.setRows([row],s.buildPopup);
-  s.map.features=[point]; s.pending[1].resolve(); await flush();
-  assert.equal(Marker.instances.length,1);
+  assert.equal(marker.removed,true);
+  marker.element.click({stopPropagation(){}});
+  assert.equal(s.movements.length,2);
   s.controller.remove();
 });
 
-
-test('clusters disappear at street zoom while individual SVG pins remain',async()=>{
+test('coincident and single-point areas zoom to street level without exceeding the map maximum',()=>{
   const s=setup();
-  const cluster={geometry:point.geometry,properties:{cluster:true,cluster_id:1,point_count:2,point_count_abbreviated:2}};
-  s.controller.setRows([row],s.buildPopup);
-  s.map.features=[cluster]; s.map.zoom=13.9;
-  s.pending[0].resolve(); await flush();
-  const clusterMarker=Marker.instances[0];
-  assert.equal(clusterMarker.element.className,'establishments-map-cluster');
-  s.map.zoom=14; s.listeners.get('render')();
-  assert.equal(clusterMarker.removed,true);
-  assert.equal(Marker.instances.length,1);
-  s.map.features=[cluster,point]; s.listeners.get('render')();
-  assert.equal(Marker.instances.length,2);
-  assert.equal(Marker.instances[1].element.className,'establishment-map-marker');
-  assert.equal(Marker.instances[1].options.anchor,'bottom');
+  s.controller.setRows([],s.buildPopup,undefined,[{...area,west:69.2,east:69.2,south:34.5,north:34.5,count:1}]);
+  const marker=Marker.instances[0];
+  marker.element.click({stopPropagation(){}});
+  assert.deepEqual(s.movements[0],{center:[69.2,34.5],zoom:UNCLUSTERED_ZOOM});
+  s.map.zoom=21;
+  marker.element.click({stopPropagation(){}});
+  assert.equal(s.movements[1].zoom,22);
   s.controller.remove();
+  marker.element.click({stopPropagation(){}});
+  assert.equal(s.movements.length,2);
+});
+
+test('zoom transitions replace area counts with individual pins and preserve a searched result',()=>{
+  const s=setup();
+  s.controller.setRows([row],s.buildPopup,'a',[area]);
+  const [selected,cluster]=Marker.instances;
+  assert.equal(selected.popup.isOpen(),true);
+  s.map.zoom=13;
+  s.controller.setRows([row,{...row,id:'b',name:'Nearby'}],s.buildPopup,'a');
+  assert.equal(cluster.removed,true);
+  assert.equal(selected.removed,undefined);
+  assert.equal(selected.popup.isOpen(),true);
+  assert.equal(Marker.instances[2].options.anchor,'bottom');
+  s.controller.remove();
+  assert.ok(Marker.instances.every(marker=>marker.removed));
 });
 
 test('SVG pins have distinct type artwork and keep record data outside SVG markup',()=>{
@@ -147,4 +137,48 @@ test('SVG pins support Enter and Space keyboard activation',()=>{
   for (const key of ['Enter',' ','Escape']) pin.keydown({key,preventDefault(){prevented++;}});
   assert.equal(clicked,2);
   assert.equal(prevented,2);
+});
+
+
+test('focused search markers retain surrounding pins and respect explicit popup closes across refreshes',()=>{
+  const s=setup();
+  const other={...row,id:'b',name:'Nearby'};
+  s.controller.setRows([row,other],s.buildPopup,'a');
+  const [selected,nearby]=Marker.instances;
+  assert.equal(selected.element.attributes['data-selected'],'true');
+  assert.equal(selected.element.attributes['aria-current'],'location');
+  assert.equal(selected.element.style.zIndex,'5');
+  assert.equal(nearby.element.attributes['data-selected'],'false');
+  assert.equal(selected.popup.isOpen(),true);
+  selected.popup.remove();
+  s.controller.setRows([row,other],s.buildPopup,'a');
+  assert.equal(selected.popup.isOpen(),false);
+  assert.equal(selected.element.attributes['data-selected'],'true');
+  s.controller.setRows([row,other],s.buildPopup);
+  assert.equal(Marker.instances.length,2);
+  assert.equal(selected.element.attributes['data-selected'],'false');
+  nearby.popup.open();
+  assert.equal(nearby.element.attributes['data-selected'],'true');
+  s.controller.setRows([row,other],s.buildPopup);
+  assert.equal(nearby.popup.isOpen(),true);
+  assert.equal(nearby.element.attributes['data-selected'],'true');
+  nearby.popup.remove();
+  assert.equal(nearby.element.attributes['data-selected'],'false');
+  s.controller.remove();
+});
+
+test('refreshed popup details keep an open selection and errors can recover',()=>{
+  const s=setup();
+  s.controller.setRows([row],s.buildPopup,'a');
+  const original=Marker.instances[0];
+  s.controller.setRows([{...row,address:'Updated address'}],s.buildPopup,'a');
+  assert.equal(original.removed,true);
+  assert.equal(Marker.instances[1].popup.isOpen(),true);
+  s.controller.setRows([row],()=>{throw new Error('popup unavailable');});
+  assert.equal(s.errors.length,1);
+  s.controller.setRows([row],s.buildPopup);
+  assert.equal(Marker.instances.length,3);
+  s.controller.remove();
+  s.controller.setRows([row],s.buildPopup);
+  assert.equal(Marker.instances.length,3);
 });

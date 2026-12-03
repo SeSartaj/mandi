@@ -12,6 +12,8 @@ import AppTable from "@/components/public/AppTable";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { GroupManagement } from "@/features/employees/GroupManagement";
+import { useSession } from "@/lib/session";
 import EmployeeForm from "@/features/employees/EmployeeForm";
 import { useApiQuery } from "@/features/shared/api";
 import { pageCount } from "@/features/shared/labels";
@@ -24,6 +26,8 @@ export default function EmployeesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useTablePageSize();
   const [open, setOpen] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const { user } = useSession();
   const data = useApiQuery<Page<Employee>>(["employees"], "/employees/", {
     page,
     page_size: pageSize,
@@ -38,9 +42,12 @@ export default function EmployeesPage() {
         headingLevel={1}
         title={t("Employees")}
         actions={
+          <div className="flex flex-wrap gap-2">
+          {user.is_superuser && <Button variant="outline" onClick={() => setGroupsOpen(true)}>{t("Manage permission groups")}</Button>}
           <Can permission="accounts.add_user">
             <CreateButton onClick={() => setOpen(true)} label={t("Add employee")} />
           </Can>
+          </div>
         }
       >
         {data.isPending ? (
@@ -105,6 +112,7 @@ export default function EmployeesPage() {
         )}
       </PageSection>
 
+      {groupsOpen && <GroupManagement onClose={() => setGroupsOpen(false)} />}
       <AppDialog
         open={open}
         onOpenChange={setOpen}

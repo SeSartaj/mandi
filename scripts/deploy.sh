@@ -30,9 +30,13 @@ if [[ -z "$old_slot" && -n "$(dc ps --status running -q backend-blue)" ]]; then
 fi
 if [[ -z "$old_slot" ]]; then
   export SLOT=blue BLUE_RELEASE="$RELEASE" GREEN_RELEASE="$RELEASE"
-  # First installation starts the whole Compose project, including Central.
+  # Start Central and the Mandi database first; configure Entity access before
+  # the first Mandi backend can serve requests.
   ensure_central
   dc build --pull
+  dc up -d --wait --wait-timeout 900 mandi-init central-service
+  dc run --rm --no-deps backend-blue python manage.py configure_odk_access \
+    --project "${ODK_PROJECT_ID:-1}" --ensure
   dc up -d --wait --wait-timeout 900
 else
   export SLOT=blue
@@ -60,6 +64,8 @@ else
   dc run --rm --no-deps "backend-$SLOT" python manage.py check --deploy --fail-level ERROR
   dc run --rm --no-deps "backend-$SLOT" python manage.py migrate --noinput
   dc run --rm --no-deps "backend-$SLOT" python manage.py bootstrap_admin
+  dc run --rm --no-deps "backend-$SLOT" python manage.py configure_odk_access \
+    --project "${ODK_PROJECT_ID:-1}" --ensure
   dc up -d --no-deps --wait --wait-timeout 240 "backend-$SLOT" "web-$SLOT"
 fi
 dc exec -T "web-$SLOT" wget -q -O /dev/null --header="Host: $MANDI_DOMAIN" http://127.0.0.1/api/health/

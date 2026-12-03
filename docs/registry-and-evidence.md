@@ -122,3 +122,102 @@ A complete pass holds the registry lock, visits every supported category/page on
 Establishment detail displays Licensing, Archive and Survey as separate sections. The Overview tab embeds the Licensing profile and, when a Survey link exists, the full Survey profile as well. When Survey is configured, its section loads the current Survey registration profile directly; Archive remains supplied through Licensing. If the live Survey record is unavailable, the Survey section falls back to the profile embedded in the linked Licensing record. Licensing profiles include an **Attachments** section with every attachment URL the record exposes (license, request letter, stamp, land ownership, Sharia lawyer document, finance/press responses and extras). Survey attachment URLs are shown when files exist; the unified Survey **Attachments** section covers the registration's opening letter, form attachment and other attachments, plus owner, technical-staff and Sharia-lawyer documents when the viewer has sensitive-source permission. When a registration has none, Mandi states that explicitly; when only hidden identity/professional documents exist, it explains the permission requirement. Because both sources protect files with their integration key, every document URL in a profile is replaced by a signed one-hour Mandi link; the `GET /api/v1/sources/{source}/document/` gateway fetches the file with the key and streams it back, so the key never reaches the browser and a new tab can open the document without a session. Mandi checks the mapped ID before displaying a nested profile. The page uses a curated inspection profile: establishment information, readable location, owner/co-owner contacts, technical staff, legal representative, license, and activities/premises. Internal IDs, repeated multilingual lookup objects, personal identity documents, birth information, fingerprints, tax numbers and raw workflow/finance data are omitted. Reference names display once using the selected UI language, and profile labels are translated into Dari and Pashto. The sidebar lists all configured establishment types and opens the corresponding filtered list. Unknown upstream province values remain empty instead of preventing an otherwise valid import.
 
 Non-privileged users see the operational projection of source details; users with `view_sensitive_source_details` may see the additional fields the Licensing API exposes.
+
+## Province and district mappings
+
+Mandi, Licensing and Survey keep their own primary keys. Registry projections
+retain `province_external_id` and `district_external_id` separately from display
+names. Imports translate them through source-scoped `ProvinceMapping` and
+`DistrictMapping` rows. Never put an external ID directly into a Mandi foreign key.
+
+New location references enter a review queue. In Django admin, open
+**Integrations → Province mappings**, filter **Review status → Needs review**, and
+select the correct Mandi province. Then review **District mappings** and select a
+district within the reviewed province. Exact English/local name matches appear
+as suggestions; selecting a target is an explicit approval. Source IDs/names
+are read-only. Mapping edits record the administrator and timestamps. Grant the
+corresponding integrations view/change permissions to delegated reviewers.
+
+Imports retain source text and external IDs while locations need review. A new
+establishment has empty catalog locations until review; an existing establishment
+keeps its previous province/district pair. Source-link details contain
+`location_review` with the pending mapping row IDs. The establishment profile and
+system mappings show a notice, and External systems shows pending mapping counts.
+No catalog province or district is created by a registry import.
+
+Establishment province filters also match the primary source's stored province
+name when the catalog province is empty, using the catalog's English/local names.
+Text search includes catalog and primary-source location names. These read-only
+search fallbacks do not approve mappings or change establishment locations;
+province filters keep an assigned catalog province authoritative.
+
+District filters likewise match the primary source's stored district and
+province together when the catalog district is empty. The filter dropdown
+includes source-only city districts, such as Survey's numbered urban districts,
+as well as catalog districts. Source-name choices carry a local province ID so
+identically named districts in different provinces remain separate. They are
+search choices only and do not create or approve catalog mappings.
+
+The establishment list and detail API also use primary-source province/district
+names for display when the corresponding catalog location is empty, including
+Survey imports. Multilingual source names remain plain display strings; IDs and
+mapping review status are unchanged. Secondary source locations cannot override
+the primary source, and a source district is not shown beneath a conflicting
+catalog province. Missing source names remain empty.
+
+A source ID remains stable across name changes. When an upstream district's
+province changes, its district mapping is cleared for review. Name-only legacy
+references use a separate namespace; district name keys include the external
+province. They are never automatically promoted to ID mappings. Previously
+imported source IDs were discarded, so historical records must obtain IDs from
+a subsequent successful source refresh. Their stored names can be reviewed now.
+
+Populate the queue from stored source projections, or apply reviewed mappings
+without waiting for upstream availability:
+
+```sh
+docker compose exec backend-blue python manage.py reconcile_registry_locations
+# Optionally restrict to one source:
+docker compose exec backend-blue python manage.py reconcile_registry_locations --source survey
+```
+
+This command uses stored projections, preserves primary ownership, and changes
+catalog locations only for primary source links. It does not update the source
+sync timestamp. Otherwise the next successful sync/identity refresh applies the
+reviewed locations. Existing catalog duplicates are left in place for deliberate
+cleanup; this workflow does not renumber or delete location records.
+
+A completed full-sync job with nonzero failures is shown as **failed**, including
+historical jobs formerly saved as done. Successful records remain imported and
+result counters remain visible. A page failure ends the current full pass and
+preserves its cursor for subsequent retries. Survey polling orders by creation
+time to reduce page movement while records are updated; a full pass is still a
+paginated scan, not a transactional snapshot of the upstream database.
+
+## Address formatting and sync totals
+
+Licensing address projections use a fixed list of semantic fields (village,
+neighborhood, street, market, landmark, floor and house number). The importer
+selects one language variant per field, ignores database metadata and uses
+`not_precise_address`/other free text as the address when supplied. Profiles and
+map popups share the same ordered address formatting and omit repeated components.
+
+Deduplicate existing flattened Licensing addresses without contacting the source:
+
+```sh
+docker compose exec backend-blue python manage.py clean_licensing_addresses
+```
+
+This retains the old value in source-link `original_address` and updates the
+establishment address only when Licensing is primary and its old address still
+matches. It is idempotent. Historical projections have lost their original
+structured fields; refreshing from Licensing produces the new complete format.
+
+External systems displays the number of source links currently in Mandi,
+including secondary links supplied by Licensing. This differs from a full pass's
+`created` count, which counts only newly created establishments during that run.
+Each successful list request saves its source category's `count` and observation
+time on the sync cursor. A combined source total is displayed only when every
+supported category has reported a count; failures retain the previous observation.
+The label explicitly describes it as the last reported total, not a live count
+or proof that all records were synced.

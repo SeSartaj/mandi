@@ -6,6 +6,8 @@ import requests
 from django.conf import settings
 from rest_framework.exceptions import APIException, NotFound, ValidationError
 
+from .addresses import address_components, readable_address
+
 CATEGORIES = {"company", "factory", "pharmacy", "wholesale"}
 KIND_CATEGORIES = {"importer": "company", "factory": "factory", "pharmacy": "pharmacy", "wholesaler": "wholesale"}
 FILTERS = {"name", "application_id", "address_province_name_en", "address_district_name_en", "application_step", "application_type", "application_status", "search", "ordering", "page", "page_size", "paginate"}
@@ -71,12 +73,6 @@ def get_application(category, application_id, *, connection=None):
     return payload
 
 
-def readable_address(value):
-    if isinstance(value, dict):
-        return " · ".join(str(part) for part in value.values() if isinstance(part, (str, int, float)) and str(part).strip())
-    return str(value or "")
-
-
 def related_mappings(record):
     mappings = {}
     for source in ("archive", "survey"):
@@ -135,6 +131,9 @@ def candidate(category, record):
         "market": location_fields.get("Market") or "",
         "landmark": location_fields.get("Landmark") or "",
         "neighborhood": location_fields.get("Neighborhood") or "",
+        "village": location_fields.get("Village") or "",
+        "street": location_fields.get("Street") or "",
+        "address_format_version": 2,
         "license_number": record.get("aisa_license_number") or "",
         "license_issue_date": str(record.get("license_issue_date") or record.get("issue_date") or record.get("aisa_license_issue_date") or ""),
         "license_expiry_date": str(record.get("license_expiry_date") or record.get("expiry_date") or record.get("aisa_license_expire_date") or ""),
@@ -149,6 +148,9 @@ def candidate(category, record):
         "technical_staff_count": len(staff),
         "activities": _joined_names(record.get("activity_domain")),
     }
+    from .locations import external_id
+    details["province_external_id"] = external_id(province) or str(address.get("province_id") or "")
+    details["district_external_id"] = external_id(district) or str(address.get("district_id") or "")
     location = _location_section(address).get("location")
     if location:
         details["location"] = location
@@ -226,27 +228,20 @@ def _location(address, fallback_province=None):
     """A readable address: one location per line, no duplicated upstream keys."""
     if not isinstance(address, dict):
         address = {"address": address}
-    street = address.get("address")
-    parts = street if isinstance(street, dict) else {}
-    village = _first(parts.get("village_name_fa"), parts.get("village_name"), address.get("village"))
-    neighborhood = _first(parts.get("neighborhood_fa"), parts.get("neighborhood"))
-    landmark = _first(parts.get("land_mark_fa"), parts.get("land_mark"))
-    description = street if isinstance(street, str) else parts.get("not_precise_address")
-    if not description:
-        description = " · ".join(
-            dict.fromkeys(str(value).strip() for value in (village, neighborhood, landmark) if value)
-        )
+    parts = address_components(address.get("address"))
+    if not parts.get("village"):
+        parts["village"] = address.get("village")
     return {"Country": _name(address.get("country") or address.get("country_name")),
             "Province": (_name(address.get("province") or address.get("province_name")) or _name(fallback_province)),
             "District": _name(address.get("district") or address.get("district_name")),
-            "Address": description or None,
-            "Neighborhood": _name(neighborhood) or neighborhood,
-            "Village": _name(village) or village,
-            "Landmark": _name(landmark) or landmark,
-            "Street": _first(parts.get("street"), parts.get("street_name")),
-            "House number": _first(parts.get("house_number"), parts.get("house number")),
-            "Floor": _first(parts.get("floor")),
-            "Market": _first(parts.get("market")),
+            "Address": parts.get("description") or None,
+            "Neighborhood": parts.get("neighborhood"),
+            "Village": parts.get("village"),
+            "Landmark": parts.get("landmark"),
+            "Street": parts.get("street"),
+            "House number": parts.get("house_number"),
+            "Floor": parts.get("floor"),
+            "Market": parts.get("market"),
             "Area": address.get("total_area")}
 
 

@@ -1,0 +1,216 @@
+{
+  "common": {
+    "appName": "مندی",
+    "cancel": "لغو",
+    "close": "بستن",
+    "back": "بازگشت"
+  },
+  "home": {
+    "title": "به ای‌افدا خوش آمدید",
+    "description": "اپلیکیشن رسمی ادارهٔ غذا و ادویهٔ افغانستان برای اطلاعات معتبر دوایی و خدمات عامه.",
+    "services": "ادویهٔ ثبت‌شده و قیمت‌ها را ببینید، دواخانه‌ها، شرکت‌ها، فابریکه‌ها و عمده‌فروشان را پیدا کنید و شکایت‌های خود را مستقیماً از طریق اپلیکیشن ثبت کنید.",
+    "openSettings": "باز کردن تنظیمات"
+  },
+  "onboarding": {
+    "slides": {
+      "welcome": {
+        "title": "به ای‌افدا خوش آمدید",
+        "description": "اطلاعات معتبر دوایی و خدمات عامهٔ ای‌افدا را از یک جای در دسترس داشته باشید."
+      },
+      "medicines": {
+        "title": "ادویهٔ ثبت‌شده را بیابید",
+        "description": "فهرست رسمی ادویهٔ تأییدشده را ببینید و به آسانی به معلومات ثبت، حالت و معلومات مهم ادویه دسترسی پیدا کنید."
+      },
+      "providers": {
+        "title": "ادویه و ارائه‌کنندگان را بشناسید",
+        "description": "قیمت‌های ادویه، دواخانه‌ها، شرکت‌های دوایی، فابریکه‌ها و عمده‌فروشان را جستجو کنید."
+      },
+      "complaints": {
+        "title": "گزارش دهید و تغییر ایجاد کنید",
+        "description": "شکایت‌های خود را دربارهٔ ادویه، دواخانه‌ها و خدمات دوایی مستقیماً از طریق اپلیکیشن ثبت کنید."
+      },
+      "getStarted": {
+        "title": "هر آنچه نیاز دارید، در یک جای",
+        "description": "هر وقت که نیاز داشتید، به اطلاعات دوایی و خدمات عامهٔ ای‌افدا دسترسی پیدا کنید."
+      }
+    },
+    "actions": {
+      "next": "بعدی",
+      "back": "قبلی",
+      "skip": "رد کردن",
+      "skipHint": "معرفی را رد می‌کند و اپلیکیشن را باز می‌کند",
+      "getStarted": "شروع کنید"
+    }
+  },
+  "settings": {
+    "title": "تنظیمات",
+    "general": "عمومی",
+    "description": "تنظیمات زبان و ظاهر برنامه.",
+    "language": {
+      "title": "زبان",
+      "description": "زبان مورد استفاده در سراسر برنامه را انتخاب کنید.",
+      "selectorTitle": "انتخاب زبان",
+      "current": "زبان فعلی: {{language}}",
+      "selected": "انتخاب‌شده"
+    },
+    "appearance": {
+      "title": "ظاهر",
+      "description": "نحوهٔ نمایش برنامه را انتخاب کنید. حالت ظاهر و پوستهٔ رنگی از یکدیگر مستقل هستند.",
+      "current": "{{theme}} · {{mode}}",
+      "mode": {
+        "title": "حالت ظاهر",
+        "hint": "حالت سیستم از تنظیمات دستگاه پیروی می‌کند و بی‌درنگ به‌روز می‌شود.",
+        "system": "سیستم",
+        "light": "روشن",
+        "dark": "تاریک"
+      },
+      "palette": {
+        "title": "پوستهٔ رنگی",
+        "description": "هر پوسته نسخهٔ روشن و تاریک متناسب خود را دارد.",
+        "default": "پیش‌فرض",
+        "ocean": "اقیانوس",
+        "forest": "جنگل",
+        "purple": "بنفش",
+        "sunset": "غروب",
+        "custom": "سفارشی"
+      },
+      "custom": {
+        "title": "رنگ سفارشی",
+        "description": "تنها یک رنگ پایه انتخاب کنید. پوستهٔ کامل روشن و تاریک به‌صورت خودکار از آن ساخته می‌شود.",
+        "baseColor": "رنگ پایه",
+        "presets": "رنگ‌های پیشنهادی",
+        "hue": "فام رنگ",
+        "saturation": "اشباع رنگ",
+        "brightness": "روشنایی",
+        "hexLabel": "کد رنگ هگز",
+        "hexPlaceholder": "#2563EB",
+        "invalidHex": "رنگی مانند #2563EB یا FFF وارد کنید. آخرین رنگ معتبر فعال می‌ماند.",
+        "reset": "بازنشانی"
+      },
+      "preview": {
+        "title": "پیش‌نمایش",
+        "light": "روشن",
+        "dark": "تاریک",
+        "heading": "عنوان نمونه",
+        "body": "متن عادی روی پس‌زمینهٔ صفحه قرار می‌گیرد.",
+        "muted": "متن کمکی کم‌رنگ",
+        "primaryAction": "اصلی",
+        "secondaryAction": "فرعی",
+        "inputPlaceholder": "فیلد ورودی",
+        "surface": "لایه‌های سطح و کارت",
+        "success": "ذخیره شد",
+        "warning": "بررسی کنید",
+        "destructive": "حذف",
+        "info": "اطلاعات"
+      }
+    },
+    "examples": {
+      "title": "نمونه‌های ترجمه",
+      "greeting": "سلام، {{name}}!",
+      "itemCount_one": "{{count}} مورد ذخیره‌شده",
+      "itemCount_other": "{{count}} مورد ذخیره‌شده",
+      "nestedLabel": "نشانی ایمیل"
+    }
+  },
+  "accessibility": {
+    "openLanguageSelector": "باز کردن انتخاب زبان",
+    "selectLanguage": "انتخاب {{language}}",
+    "selectedLanguage": "{{language}} انتخاب شده است",
+    "selectBaseColor": "انتخاب رنگ {{color}}",
+    "openThemeSettings": "باز کردن تنظیمات ظاهر"
+  },
+  "navigation": {
+    "home": "خانه",
+    "settings": "تنظیمات",
+    "establishments": "تأسیسات",
+    "inspections": "بازرسی‌ها"
+  },
+  "medicines": {
+    "title": "ادویهٔ تأییدشده",
+    "search": "جستجو با نام یا کد ATC",
+    "clearSearch": "پاک کردن جستجو",
+    "filters": "فیلترها",
+    "resetFilters": "پاک کردن فیلترها",
+    "doneFilters": "انجام شد",
+    "removeFilter": "حذف فیلتر {{value}}",
+    "all": "همه",
+    "category": "گروه عرضهٔ ادویه",
+    "shortCategory": "گروه",
+    "type": "نوع دوا",
+    "shortType": "نوع",
+    "categories": {
+      "POM": "فقط با نسخه",
+      "OTC": "بدون نسخه",
+      "CSL": "CSL",
+      "SPECIAL": "ویژه"
+    },
+    "types": {
+      "normal": "عمومی",
+      "basic": "اساسی"
+    },
+    "unnamed": "نام در دسترس نیست",
+    "atcCode": "WHO ATC {{code}}",
+    "notAvailable": "در دسترس نیست",
+    "loadingDosageForms": "در حال بارگیری شکل‌های دوایی",
+    "retryDosageForms": "بارگیری دوبارهٔ شکل‌های دوایی",
+    "searchDosageForms": "جستجوی شکل‌های دوایی",
+    "noDosageForms": "شکل دوایی مطابق جستجو یافت نشد",
+    "moreDosageForms": "نمایش شکل‌های بیشتر",
+    "details": {
+      "dosageForm": "شکل دوایی",
+      "strength": "قوت",
+      "volume": "حجم"
+    },
+    "loading": "در حال بارگیری ادویه",
+    "errorTitle": "بارگیری ادویه ممکن نشد",
+    "errorDescription": "اتصال انترنت را بررسی کنید و دوباره تلاش کنید.",
+    "emptyTitle": "هیچ دوایی یافت نشد",
+    "emptyFiltered": "نام، کد ATC یا فیلتر دیگری را امتحان کنید.",
+    "emptyDescription": "در حال حاضر دوای تأییدشده‌ای برای نمایش وجود ندارد.",
+    "clearSearchAndFilters": "پاک کردن جستجو و فیلترها",
+    "retry": "تلاش دوباره",
+    "loadMore": "نمایش ادویهٔ بیشتر"
+  },
+  "complaints": {
+    "title": "نگرانی‌های شما مهم است",
+    "description": "بخشی ویژه برای نگرانی‌های شما دربارهٔ ادویه، دواخانه‌ها و خدمات دوایی."
+  },
+  "mandi": {
+    "appName": "مندی",
+    "loginDescription": "به فضای کاری تأسیسات و بازرسی خود وارد شوید.",
+    "email": "ایمیل",
+    "emailPlaceholder": "name@example.org",
+    "password": "رمز عبور",
+    "passwordPlaceholder": "رمز عبور خود را وارد کنید",
+    "loginFailed": "ورود انجام نشد. مشخصات و اتصال خود را بررسی کنید.",
+    "signIn": "ورود",
+    "signOut": "خروج",
+    "searchEstablishments": "جستجوی تأسیسات",
+    "loadFailed": "بارگذاری اطلاعات انجام نشد. اتصال را بررسی و دوباره تلاش کنید.",
+    "retry": "تلاش دوباره",
+    "noEstablishments": "تأسیساتی پیدا نشد.",
+    "locationNotSet": "موقعیت موجود نیست",
+    "inspectionCount": "{{count}} بازرسی",
+    "establishmentResults": "{{count}} تأسیسات",
+    "inspectionsTitle": "فضای کاری بازرسی",
+    "inspectionsDescription": "چک‌لیست‌های در دسترس حساب خود و بازرسی‌های اخیر را ببینید. فورم‌های میدانی را در ODK Collect تکمیل کنید.",
+    "checklists": "چک‌لیست‌های در دسترس",
+    "ready": "در ODK در دسترس",
+    "notDeployed": "منتشر نشده",
+    "checklistSummary": "{{code}} · {{count}} ارسال",
+    "openOdkCollectHint": "برای تکمیل این چک‌لیست از ODK Collect استفاده کنید. بازرسی‌های ارسال‌شده پس از همگام‌سازی اینجا نمایش داده می‌شوند.",
+    "recentInspections": "بازرسی‌های اخیر",
+    "unknownEstablishment": "تأسیسات پیوند نشده",
+    "noChecklists": "چک‌لیستی برای این حساب در دسترس نیست.",
+    "noInspections": "هنوز بازرسی‌ای ارسال نشده است.",
+    "establishmentDetails": "جزئیات تأسیسات",
+    "totalInspections": "مجموع بازرسی‌ها",
+    "inspectionsThisYear": "امسال",
+    "inspectionHistory": "تاریخچهٔ بازرسی",
+    "dateUnavailable": "تاریخ موجود نیست",
+    "connectionFailed": "ارتباط با مندی ممکن نیست. نشانی API و اتصال خود را بررسی کنید.",
+    "launchOdkCollect": "باز کردن ODK Collect",
+    "odkCollectUnavailableTitle": "ODK Collect در دسترس نیست",
+    "odkCollectUnavailable": "ODK Collect را روی این دستگاه نصب و تنظیم کنید و دوباره تلاش کنید."
+  }
+}

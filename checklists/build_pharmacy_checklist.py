@@ -686,8 +686,8 @@ def build_survey():
     add("text", "inspector_name", "اسم بازرسی کننده", "Inspector name")
     add("text", "inspector_position", "موقف بازرسی", "Inspector position")
     add("date", "inspector_date", "تاریخ", "Date")
-    add("text", "inspector_signature", "امضاء (نام و تاییدیه)",
-        "Signature (type full name to confirm)", appearance="multiline")
+    add("image", "inspector_signature", "امضاء", "Signature",
+        "در کادر امضاء کنید.", "Sign in the signature box.", appearance="signature")
     add("end_repeat", "inspectors", "", "")
     group_end("sec14")
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,30 +22,14 @@ export default function EstablishmentsMapSearch({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const resultsId = useId();
   const showResults = open && Boolean(search.trim());
   // Search hits the whole registry, so a couple of characters are enough.
   const tooShort = search.trim().length < 2;
 
-  useEffect(() => {
-    if (!open) return;
-    const dismiss = (event: PointerEvent | FocusEvent) => {
-      if (event.target instanceof Node && !container.current?.contains(event.target))
-        setOpen(false);
-    };
-    document.addEventListener("pointerdown", dismiss, true);
-    document.addEventListener("focusin", dismiss);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss, true);
-      document.removeEventListener("focusin", dismiss);
-    };
-  }, [open]);
-
   return (
     <div
-      ref={container}
       className="establishments-map-searchbox"
       onKeyDown={(event) => {
         if (event.key === "Escape") {

@@ -1,5 +1,5 @@
-import { ArrowLeft, ExternalLink } from "lucide-react";
-import { useMemo } from "react";
+import { ExternalLink } from "lucide-react";
+import { lazy, Suspense, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 
@@ -13,8 +13,12 @@ import { Badge } from "@/components/ui/badge";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SubmissionMedia } from "@/features/checklists/SubmissionMedia";
 import SubmissionComparison from "@/features/submissions/SubmissionComparison";
+import SubmissionActivity from "@/features/submissions/SubmissionActivity";
+const SubmissionLocationMap = lazy(
+  () => import("@/features/submissions/SubmissionLocationMap"),
+);
 import { useApiQuery } from "@/features/shared/api";
-import type { SubmissionAnswer, Submission } from "@/lib/api";
+import type { Submission } from "@/lib/api";
 import { errorMessage } from "@/lib/api";
 
 function scoreVariant(percent: number | null | undefined) {
@@ -24,26 +28,7 @@ function scoreVariant(percent: number | null | undefined) {
   return "destructive" as const;
 }
 
-function geoHref(answer: SubmissionAnswer): string | null {
-  if (answer.type !== "geopoint") return null;
-  const source = Array.isArray(answer.value)
-    ? `${answer.value[0]} ${answer.value[1]}`
-    : answer.display;
-  const [lat, lon] = source.split(",").length > 1 ? source.split(",") : source.split(" ");
-  const latitude = Number(String(lat).trim());
-  const longitude = Number(String(lon).trim());
-  if (
-    !String(lat ?? "").trim() ||
-    !String(lon ?? "").trim() ||
-    !Number.isFinite(latitude) ||
-    !Number.isFinite(longitude) ||
-    Math.abs(latitude) > 90 ||
-    Math.abs(longitude) > 180
-  )
-    return null;
-  return `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=16/${latitude}/${longitude}`;
-}
-
+type SubmissionAnswer = Submission["answers"][number];
 type AnswerGroup = { label: string; answers: SubmissionAnswer[] };
 
 function groupAnswers(answers: SubmissionAnswer[]): AnswerGroup[] {
@@ -133,6 +118,8 @@ export default function SubmissionDetailPage() {
         }
       />
 
+      <SubmissionActivity submission={data} />
+
       {(data.scores?.sections ?? []).length > 0 ? (
         <PageSection title={t("Section scores")}>
           <AppTable className="min-w-[480px]">
@@ -169,11 +156,17 @@ export default function SubmissionDetailPage() {
                 {group.label ? <h3 className="text-base font-medium">{group.label}</h3> : null}
                 <dl className="divide-border divide-y">
                   {group.answers.map((answer) => {
-                    const geo = geoHref(answer);
+                    const answerType = answer.type.toLowerCase();
+                    const isLocation =
+                      answerType === "location" || answerType.endsWith("geopoint");
                     return (
                       <div
                         key={answer.name}
-                        className="grid gap-2 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-6"
+                        className={
+                          isLocation
+                            ? "grid gap-2 py-3 sm:gap-3"
+                            : "grid gap-2 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-6"
+                        }
                       >
                         <dt className="text-sm">{answer.label}</dt>
                         <dd className="space-y-2 text-sm break-words">
@@ -187,10 +180,24 @@ export default function SubmissionDetailPage() {
                                 mimetype={media.mimetype}
                               />
                             ))
-                          ) : geo ? (
-                            <a className="text-link" target="_blank" rel="noreferrer" href={geo}>
-                              {answer.display}
-                            </a>
+                          ) : isLocation ? (
+                            <div className="space-y-3">
+                              <Suspense
+                                fallback={
+                                  <span
+                                    aria-label={t("Loading map…")}
+                                    className="block h-80 w-full rounded border bg-muted"
+                                  />
+                                }
+                              >
+                                <SubmissionLocationMap
+                                  title={answer.label}
+                                  value={answer.value}
+                                  fallback=""
+                                  accuracyMeters={answer.accuracy}
+                                />
+                              </Suspense>
+                            </div>
                           ) : (
                             answer.display
                           )}

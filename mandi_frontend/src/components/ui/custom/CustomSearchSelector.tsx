@@ -12,6 +12,7 @@ import {
 } from "react";
 import type { FieldValues, Path, PathValue, RegisterOptions, UseFormReturn } from "react-hook-form";
 import { Check, ChevronsUpDown, Search, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form";
@@ -44,7 +45,7 @@ type StaticSearchProps = {
   parseData?: never;
 };
 
-type AsyncSearchProps<TData = unknown> = {
+export type AsyncSearchProps<TData = unknown> = {
   endpoint: string;
   queryKey: string | readonly unknown[];
   mapDataToOptions: (item: TData) => CustomSearchSelectorOption;
@@ -54,12 +55,16 @@ type AsyncSearchProps<TData = unknown> = {
   extraParams?: Record<string, unknown>;
 };
 
-type SharedProps = {
+export type SharedProps = {
+  id?: string;
+  "aria-busy"?: boolean;
   label?: ReactNode;
   placeholder?: string;
   searchPlaceholder?: string;
   noOptionsText?: string;
   clearLabel?: string;
+  ariaLabel?: string;
+  clearable?: boolean;
   disabled?: boolean;
   required?: boolean;
   reserveErrorSpace?: boolean;
@@ -220,7 +225,7 @@ function useAsyncOptions<TData>(
 
 const asyncOptionsCache = new Map<string, { data: unknown[]; expiresAt: number }>();
 
-function SearchSelector({
+export function SearchSelector({
   id,
   ref,
   onBlur,
@@ -231,6 +236,9 @@ function SearchSelector({
   searchPlaceholder,
   noOptionsText,
   clearLabel,
+  ariaLabel,
+  clearable = true,
+  "aria-busy": busy,
   searching = false,
   searchingLabel = "Searching...",
   emptyContent,
@@ -242,6 +250,7 @@ function SearchSelector({
   hasError = false,
   triggerClassName,
   popoverContentClassName,
+  itemClassName,
   multichoice = false,
   keepSelectedOnSearch = true,
   leftAddon,
@@ -260,6 +269,9 @@ function SearchSelector({
   searchPlaceholder?: string;
   noOptionsText?: string;
   clearLabel?: string;
+  ariaLabel?: string;
+  clearable?: boolean;
+  "aria-busy"?: boolean;
   searching?: boolean;
   searchingLabel?: string;
   emptyContent?: ReactNode;
@@ -271,6 +283,7 @@ function SearchSelector({
   hasError?: boolean;
   triggerClassName?: string;
   popoverContentClassName?: string;
+  itemClassName?: string;
   multichoice?: boolean;
   keepSelectedOnSearch?: boolean;
   leftAddon?: ReactNode;
@@ -279,18 +292,21 @@ function SearchSelector({
   renderHoverContent?: (item: CustomSearchSelectorOption) => ReactNode;
   onChange: (value: string | string[]) => void;
 }) {
+  const { t } = useTranslation();
   const generatedId = useId();
   const formItemId = id ?? generatedId;
   const listboxId = `${formItemId}-options`;
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [internalOpen, setInternalOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [visibleCount, setVisibleCount] = useState(100);
   const open = controlledOpen ?? internalOpen;
   const values = normalizeValues(value);
-  const selectedOptions = resolveSelectedOptions(value ?? "", items);
-  const selected = selectedOptions[0];
+  const selectedOptions = useMemo(() => resolveSelectedOptions(value ?? "", items), [value, items]);
+  const selected = selectedOptions[0] ?? (value === "" ? items.find((item) => item.value === "") : undefined);
   const normalizedQuery = toEnglishDigits(query).trim().toLocaleLowerCase();
 
   const matchingItems = useMemo(
@@ -313,6 +329,7 @@ function SearchSelector({
     if (!nextOpen) {
       setQuery("");
       setActiveIndex(-1);
+      setVisibleCount(100);
       onSearchChange?.("");
     }
     onControlledOpenChange?.(nextOpen);
@@ -348,7 +365,7 @@ function SearchSelector({
 
   useEffect(() => {
     optionRefs.current[activeIndex]?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex]);
+  }, [activeIndex, visibleCount]);
 
   const close = () => setOpen(false);
   const selectOption = (selectedValue: string) => {
@@ -359,19 +376,19 @@ function SearchSelector({
       onChange(next);
       return;
     }
-    onChange(values[0] === selectedValue ? "" : selectedValue);
+    onChange(clearable && values[0] === selectedValue ? "" : selectedValue);
     close();
   };
 
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((current) => (visibleItems.length ? (current + 1) % visibleItems.length : -1));
+      const next = visibleItems.length ? (activeIndex + 1) % visibleItems.length : -1;
+      if (next >= visibleCount) setVisibleCount(next + 100);
+      setActiveIndex(next);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((current) =>
-        visibleItems.length ? (current <= 0 ? visibleItems.length - 1 : current - 1) : -1,
-      );
+      setActiveIndex((current) => (visibleItems.length ? Math.max(0, current - 1) : -1));
     } else if (event.key === "Enter" && visibleItems.length) {
       event.preventDefault();
       const index = activeIndex >= 0 ? activeIndex : visibleItems.length === 1 ? 0 : -1;
@@ -412,6 +429,8 @@ function SearchSelector({
             ref={ref}
             onBlur={onBlur}
             aria-describedby={describedBy}
+            aria-label={ariaLabel}
+            aria-busy={busy}
             aria-controls={open ? listboxId : undefined}
             disabled={disabled}
             aria-expanded={open}
@@ -457,11 +476,11 @@ function SearchSelector({
             ref={searchInputRef}
             autoFocus
             value={query}
-            placeholder={searchPlaceholder}
+            placeholder={searchPlaceholder ?? t("Search")}
             role="combobox"
             aria-expanded="true"
             aria-autocomplete="list"
-            aria-label={searchPlaceholder ?? placeholder}
+            aria-label={searchPlaceholder ?? t("Search")}
             aria-controls={listboxId}
             aria-activedescendant={
               activeIndex >= 0 && !searching && visibleItems[activeIndex]
@@ -472,29 +491,36 @@ function SearchSelector({
               const nextQuery = event.target.value;
               setQuery(nextQuery);
               setActiveIndex(-1);
+              setVisibleCount(100);
+              if (listRef.current) listRef.current.scrollTop = 0;
               if (onSearchChange) startTransition(() => onSearchChange(nextQuery));
             }}
             onKeyDown={onInputKeyDown}
             className="mb-2"
           />
           <div
+            ref={listRef}
             className="max-h-[min(15rem,calc(var(--radix-popover-content-available-height)-3.5rem))] touch-pan-y overflow-y-auto overscroll-y-contain"
             role="listbox"
             id={listboxId}
             aria-label={placeholder}
             aria-multiselectable={multichoice || undefined}
+            onScroll={(event) => {
+              const element = event.currentTarget;
+              if (element.scrollTop + element.clientHeight >= element.scrollHeight - 80) {
+                setVisibleCount((count) => Math.min(count + 100, visibleItems.length));
+              }
+            }}
           >
             {searching ? (
               <p className="text-muted-foreground px-2 py-2 text-sm">{searchingLabel}</p>
             ) : visibleItems.length ? (
-              visibleItems.map((item, index) => {
-                const isSelected = values.includes(item.value);
+              visibleItems.slice(0, visibleCount).map((item, index) => {
+                const isSelected = values.includes(item.value) || (value === "" && item.value === "");
                 const option = (
                   <button
                     key={item.value}
-                    ref={(element) => {
-                      optionRefs.current[index] = element;
-                    }}
+                    ref={(element) => { optionRefs.current[index] = element; }}
                     type="button"
                     role="option"
                     id={`${listboxId}-${index}`}
@@ -503,6 +529,7 @@ function SearchSelector({
                     className={cn(
                       "hover:bg-muted flex w-full items-center gap-2 rounded px-2 py-1.5 text-start text-sm",
                       activeIndex === index && "bg-muted",
+                      itemClassName,
                     )}
                     onMouseMove={() => setActiveIndex(index)}
                     onClick={() => selectOption(item.value)}
@@ -530,14 +557,12 @@ function SearchSelector({
                       {renderHoverContent(item)}
                     </HoverCardContent>
                   </HoverCard>
-                ) : (
-                  option
-                );
+                ) : option;
               })
             ) : (
               (emptyContent ?? (
                 <p className="text-muted-foreground px-2 py-3 text-center text-sm">
-                  {noOptionsText || "No options found."}
+                  {noOptionsText || t("No options found.")}
                 </p>
               ))
             )}
@@ -546,10 +571,10 @@ function SearchSelector({
         </PopoverContent>
       </Popover>
 
-      {values.length > 0 && !multichoice && (
+      {clearable && values.length > 0 && !multichoice && (
         <button
           type="button"
-          aria-label={clearLabel ?? "Clear selection"}
+          aria-label={clearLabel ?? t("Clear selection")}
           title={clearLabel}
           disabled={disabled}
           className="text-muted-foreground hover:text-foreground absolute end-2 top-1/2 z-10 -translate-y-1/2 rounded-sm p-1 disabled:pointer-events-none disabled:opacity-50"
@@ -675,7 +700,8 @@ export function SimpleSearchSelector<TData = unknown>(props: SimpleSearchSelecto
     debounceMs = 500,
     ...sharedProps
   } = props;
-  const fieldId = useId();
+  const generatedId = useId();
+  const fieldId = props.id ?? generatedId;
   const [internalOpen, setOpen] = useState(false);
   const open = sharedProps.open ?? internalOpen;
   const [query, setQuery] = useState("");
@@ -691,15 +717,7 @@ export function SimpleSearchSelector<TData = unknown>(props: SimpleSearchSelecto
   );
   const searchChangeHandler = async || sharedProps.onSearchChange ? handleSearchChange : undefined;
 
-  return (
-    <SimpleInputLayout
-      id={fieldId}
-      containerClassName={containerClassName}
-      labelClassName={labelClassName}
-      label={label as string | undefined}
-      error={error}
-      required={required}
-    >
+  const selector = (
       <SearchSelector
         {...sharedProps}
         id={fieldId}
@@ -719,6 +737,19 @@ export function SimpleSearchSelector<TData = unknown>(props: SimpleSearchSelecto
           onValueChange?.(nextValue, selectedPayload(resolveSelectedOptions(nextValue, items)));
         }}
       />
+  );
+  if (!label && !error) return selector;
+
+  return (
+    <SimpleInputLayout
+      id={fieldId}
+      containerClassName={containerClassName}
+      labelClassName={labelClassName}
+      label={label as string | undefined}
+      error={error}
+      required={required}
+    >
+      {selector}
     </SimpleInputLayout>
   );
 }

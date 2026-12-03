@@ -61,9 +61,11 @@ LibreOffice/ffmpeg for Mandi, so it takes longer than later code deployments.
    The first run builds Central's upstream services and Mandi, starts PostgreSQL
    and Redis, runs both databases' migrations, obtains HTTPS certificates,
    bootstraps a Central administrator, a project-scoped integration account and
-   the inspections project, creates the initial Mandi administrator, and starts
-   periodic submission sync. No demo records are created and no existing volumes
-   are deleted.
+   the inspections project, configures the project's Mandi Entity access policy,
+   creates the initial Mandi administrator, and starts periodic submission sync.
+   Entity access is checked before the Mandi backend starts serving; if existing
+   Central accounts require reconciliation, deployment stops for operator action.
+   No demo records are created and no existing volumes are deleted.
 5. Open `https://MANDI_DOMAIN`. Log in with `MANDI_ADMIN_EMAIL` and the generated
    `MANDI_ADMIN_PASSWORD` from `.env`. Central's own administrator logs in at
    `https://ODK_DOMAIN` with `ODK_ADMIN_EMAIL` / `ODK_ADMIN_PASSWORD`.

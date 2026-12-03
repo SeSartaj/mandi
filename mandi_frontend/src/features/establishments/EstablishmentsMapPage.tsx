@@ -7,14 +7,7 @@ import {
   NavigationControl,
   ScaleControl,
 } from "maplibre-gl";
-import {
-  AlertCircle,
-  Building2,
-  Check,
-  MapPinned,
-  RotateCcw,
-  SlidersHorizontal,
-} from "lucide-react";
+import { Building2, Check, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import EstablishmentsMapSearch from "./EstablishmentsMapSearch";
 import {
@@ -29,7 +22,12 @@ import {
 import { useApiQuery } from "@/features/shared/api";
 import { choiceLabel } from "@/features/shared/labels";
 import { useRegistryCatalog } from "@/features/establishments/registry";
-import { createEstablishmentMarkers, TYPE_COLORS, UNCLUSTERED_ZOOM } from "./map-markers";
+import {
+  createEstablishmentMarkers,
+  TYPE_COLORS,
+  UNCLUSTERED_ZOOM,
+  type MapCluster,
+} from "./map-markers";
 import { createEstablishmentMarker } from "./establishment-marker";
 import { useEstablishmentMapPopup, type MapEstablishment } from "./useEstablishmentMapPopup";
 import { errorMessage } from "@/lib/api";
@@ -38,8 +36,7 @@ import { readMapView, saveMapView } from "@/lib/map-view";
 import "@/lib/maplibre";
 
 const EMPTY_ROWS: MapEstablishment[] = [];
-const MIN_QUERY_ZOOM = 5;
-const MAX_QUERY_ZOOM = 18.5;
+const EMPTY_CLUSTERS: MapCluster[] = [];
 const MIN_SEARCH_LENGTH = 2;
 type Viewport = {
   west: number;
@@ -49,7 +46,12 @@ type Viewport = {
   zoom: number;
 };
 
-type MapResults = { results: MapEstablishment[]; count: number; truncated: boolean };
+type MapResults = {
+  results: MapEstablishment[];
+  clusters: MapCluster[];
+  count: number;
+  kind_counts: Record<string, number>;
+};
 
 /** Row returned by the global establishment search (list endpoint). */
 type SearchRow = {
@@ -126,23 +128,19 @@ export default function EstablishmentsMapPage() {
   const [viewport, setViewport] = useState<Viewport | null>(null);
   const [selectedKinds, setSelectedKinds] = useState<string[] | null>(null);
   const [search, setSearch] = useState("");
-  // A search result stays in focus until the search changes or the map moves.
+  // Keep a selected search result until the user changes or clears the search.
   const [focused, setFocused] = useState<MapEstablishment | null>(null);
-  const releaseFocus = useRef<() => void>(() => {});
-  const flyingToResult = useRef(false);
   const [mapReady, setMapReady] = useState(false);
-  const [mapZoom, setMapZoom] = useState(() => readMapView().zoom);
   const mapElement = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<ReturnType<typeof createEstablishmentMarkers> | null>(null);
   const [mapError, setMapError] = useState<unknown>(null);
   const [markerRevision, setMarkerRevision] = useState(0);
-  const queryAllowed =
-    viewport !== null && viewport.zoom >= MIN_QUERY_ZOOM && viewport.zoom <= MAX_QUERY_ZOOM;
+  const queryAllowed = viewport !== null;
   const data = useApiQuery<MapResults>(
     ["establishments-map"],
     "/establishments/map/",
-    viewport ?? {},
+    { ...viewport, ...(selectedKinds === null ? {} : { kinds: selectedKinds.join(",") }) },
     { enabled: queryAllowed, keepPreviousData: true },
   );
   // Search runs against the whole registry, not just the visible viewport.
@@ -174,12 +172,7 @@ export default function EstablishmentsMapPage() {
 
   const syncViewport = useCallback((map: MapLibreMap) => {
     const next = roundedViewport(map);
-    setMapZoom(next.zoom);
     setViewport((current) => (sameViewport(current, next) ? current : next));
-  }, []);
-
-  useEffect(() => {
-    releaseFocus.current = () => setFocused(null);
   }, []);
 
   useEffect(() => {
@@ -188,7 +181,6 @@ export default function EstablishmentsMapPage() {
       container: mapElement.current,
       ...readMapView(),
       minZoom: 2,
-      maxZoom: MAX_QUERY_ZOOM,
       attributionControl: false,
       style: getMapStyle(),
     });
@@ -211,24 +203,9 @@ export default function EstablishmentsMapPage() {
     );
     map.addControl(new ScaleControl({ unit: "metric" }), "bottom-left");
 
-    // A style change replaces GeoJSON sources. Rebuild the marker controller
-    // against the new source and let the rows effect restore the active filter.
+    // Restore the active viewport and selected result after a theme change.
     const onStyleLoad = () => {
-      map.addSource("establishments", {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-        cluster: true,
-        clusterMaxZoom: UNCLUSTERED_ZOOM - 1,
-        clusterRadius: 48,
-      });
-      // A transparent native layer keeps source tiles loaded for MapLibre's
-      // clustered Marker instances. It does not draw another set of pins.
-      map.addLayer({
-        id: "establishment-marker-source",
-        type: "circle",
-        source: "establishments",
-        paint: { "circle-radius": 0, "circle-opacity": 0 },
-      });
+      markersRef.current?.remove();
       markersRef.current = createEstablishmentMarkers(map, setMapError);
       setMarkerRevision((current) => current + 1);
       setMapReady(true);
@@ -241,16 +218,8 @@ export default function EstablishmentsMapPage() {
     });
     const onLoad = () => {
       map.on("moveend", () => {
-        flyingToResult.current = false;
         syncViewport(map);
       });
-      // Panning or zooming by hand drops the single-establishment focus, but
-      // the fly-to that reveals a search result must keep it.
-      const leaveFocus = () => {
-        if (!flyingToResult.current) releaseFocus.current();
-      };
-      map.on("dragstart", leaveFocus);
-      map.on("zoomstart", leaveFocus);
       syncViewport(map);
     };
     map.on("load", onLoad);
@@ -276,11 +245,7 @@ export default function EstablishmentsMapPage() {
   }, [syncViewport]);
 
   const resultRows = data.data?.results ?? EMPTY_ROWS;
-  // Only the type filter narrows the pins; search navigates globally instead.
-  const matchingRows = useMemo(
-    () => resultRows.filter((row) => !selectedKinds || selectedKinds.includes(row.kind)),
-    [resultRows, selectedKinds],
-  );
+  const clusters = data.data?.clusters ?? EMPTY_CLUSTERS;
   // Prefer the viewport row so the popup keeps the richer licensing details.
   const focusedRow = useMemo(
     () => (focused ? (resultRows.find((row) => row.id === focused.id) ?? focused) : null),
@@ -289,11 +254,17 @@ export default function EstablishmentsMapPage() {
   useEffect(() => {
     if (!mapReady) return;
     if (focusedRow) {
-      markersRef.current?.setRows([focusedRow], buildMarkerPopup, focusedRow.id);
+      const surrounding = resultRows.filter((row) => row.id !== focusedRow.id);
+      markersRef.current?.setRows(
+        [...surrounding, focusedRow],
+        buildMarkerPopup,
+        focusedRow.id,
+        clusters,
+      );
       return;
     }
-    markersRef.current?.setRows(queryAllowed ? matchingRows : EMPTY_ROWS, buildMarkerPopup);
-  }, [buildMarkerPopup, focusedRow, mapReady, matchingRows, queryAllowed, markerRevision]);
+    markersRef.current?.setRows(resultRows, buildMarkerPopup, undefined, clusters);
+  }, [buildMarkerPopup, focusedRow, mapReady, resultRows, clusters, markerRevision]);
 
   const toggleKind = (kind: string) => {
     setSelectedKinds((current) => {
@@ -303,13 +274,6 @@ export default function EstablishmentsMapPage() {
       return next.size === types.length ? null : [...next];
     });
   };
-
-  const zoomMessage =
-    mapZoom < MIN_QUERY_ZOOM
-      ? t("Zoom in to load establishments.")
-      : mapZoom > MAX_QUERY_ZOOM
-        ? t("Zoom out slightly to load establishments.")
-        : null;
 
   return (
     <div className="establishments-map-page">
@@ -334,7 +298,6 @@ export default function EstablishmentsMapPage() {
               setFocused(row);
               const map = mapRef.current;
               if (!map) return;
-              flyingToResult.current = true;
               map.flyTo({
                 center: [row.longitude, row.latitude],
                 zoom: Math.max(map.getZoom(), UNCLUSTERED_ZOOM),
@@ -381,7 +344,7 @@ export default function EstablishmentsMapPage() {
                   />
                   <span>{t(choiceLabel(kind))}</span>
                   <span className="establishments-map-filter-count">
-                    {resultRows.filter((row) => row.kind === kind).length}
+                    {data.data ? (data.data.kind_counts[kind] ?? 0) : "—"}
                   </span>
                 </DropdownMenuCheckboxItem>
               ))}
@@ -393,18 +356,12 @@ export default function EstablishmentsMapPage() {
             {t("Loading map results…")}
           </span>
         )}
-        {zoomMessage && (
-          <div className="establishments-map-notice" role="status">
-            <MapPinned className="size-4 shrink-0" aria-hidden="true" />
-            {zoomMessage}
-          </div>
-        )}
         {queryAllowed &&
           !data.isFetching &&
           !data.error &&
           mapReady &&
           viewport &&
-          !matchingRows.length && (
+          data.data?.count === 0 && (
             <div className="establishments-map-empty" role="status">
               <Building2 className="size-5" aria-hidden="true" />
               {selectedKinds
@@ -412,12 +369,6 @@ export default function EstablishmentsMapPage() {
                 : t("No geocoded establishments in this view.")}
             </div>
           )}
-        {queryAllowed && data.data?.truncated && (
-          <div className="establishments-map-truncated" role="status">
-            <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-            {t("Showing the first 2,500 results. Zoom in to narrow the view.")}
-          </div>
-        )}
         {Boolean(data.error || mapError) && (
           <div className="establishments-map-retry">
             <span>{errorMessage(data.error || mapError)}</span>

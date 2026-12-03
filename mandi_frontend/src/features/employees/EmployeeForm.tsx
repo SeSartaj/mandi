@@ -10,7 +10,7 @@ import { Can } from "@/components/Can";
 import { DialogClose } from "@/components/ui/dialog";
 import CustomForm from "@/components/ui/custom/CustomForm";
 import FormInput, { EmailInput, PasswordInput } from "@/components/ui/custom/CustomInput";
-import { CustomSearchSelector } from "@/components/ui/custom/CustomSearchSelector";
+import { Select } from "@/components/ui/custom/Select";
 import { api, errorMessage } from "@/lib/api";
 import { notify } from "@/lib/notify";
 
@@ -85,15 +85,15 @@ export default function EmployeeForm({ onClose }: { onClose: () => void }) {
         <AppErrorState message={errorMessage(groups.error)} onRetry={() => groups.refetch()} />
       )}
       <Can permissions={["auth.view_group", "accounts.change_user"]} operator="and">
-        <CustomSearchSelector
+        <Select
           form={form}
           name="group_ids"
           label={t("Permission groups")}
-          items={(groups.data || []).map((group) => ({
+          options={(groups.data || []).map((group) => ({
             value: String(group.id),
             label: t(group.name),
           }))}
-          multichoice
+          mode="multiple"
         />
       </Can>
       <FieldSupport error={mutation.error ? errorMessage(mutation.error) : undefined} />

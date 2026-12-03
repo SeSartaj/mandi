@@ -25,5 +25,9 @@ class User(AbstractUser):
         help_text="Used when Restrict checklist access is enabled. Normal role permissions are still required.",
     )
 
+    restrict_establishment_access = models.BooleanField(default=False)
+    allowed_provinces = models.ManyToManyField("core.Province", blank=True, related_name="allowed_users")
+    allowed_establishment_types = models.ManyToManyField("establishments.EstablishmentType", blank=True, related_name="allowed_users")
+
     def __str__(self):
         return self.display_name or self.username

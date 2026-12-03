@@ -1,0 +1,18 @@
+import { useEffect, useState } from "react";
+import { Keyboard } from "react-native";
+
+/** Hide the custom bar without animating against the keyboard's own transition. */
+export function useKeyboardVisible(): boolean {
+  const [visible, setVisible] = useState(() => Keyboard.isVisible());
+
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setVisible(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  return visible;
+}

@@ -51,6 +51,10 @@ def sync_batch(actor, source="licensing", page_size=50, selected_kinds=None):
             counts = {key: 0 for key in ("created", "updated", "unchanged", "skipped", "failed")}
             try:
                 payload = adapter.list_page(kind.code, state.next_page, page_size)
+                source_total = payload.get("count") if isinstance(payload, dict) else len(payload)
+                if isinstance(source_total, int) and not isinstance(source_total, bool) and source_total >= 0:
+                    state.source_total = source_total
+                    state.source_total_at = timezone.now()
                 records = payload if isinstance(payload, list) else payload["results"]
                 if isinstance(payload, list):
                     start = (state.next_page - 1) * page_size
@@ -120,7 +124,13 @@ def sync_all(actor, source="licensing", page_size=100):
             for key in total:
                 total[key] += result.get(key, 0)
             states = RegistrySyncCursor.objects.filter(source_id=source, kind_id__in=pending)
-            completed = {state.kind_id for state in states if state.next_page == 1 or state.last_error.startswith("Registry page unavailable")}
+            # A page failure ends this pass, including authentication failures
+            # on later pages. The saved cursor remains available for retries.
+            completed = {
+                state.kind_id for state in states
+                if state.next_page == 1 or state.last_success_at is None
+                or state.last_success_at < state.last_attempt_at
+            }
             pending -= completed
         return total
     finally:

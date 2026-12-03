@@ -82,6 +82,34 @@ class ExternalSystemEndpointTests(TestCase):
         licensing = next(row for row in systems if row["code"] == "licensing")
         self.assertEqual(licensing["full_sync"]["state"], "pending")
 
+    def test_historical_done_with_failures_is_reported_as_failed(self):
+        RegistrySyncRequest.objects.create(source_id="survey", state="done", result={"failed": 49, "created": 18624})
+        systems = self.client.get("/api/v1/registry/systems/").data["systems"]
+        survey = next(row for row in systems if row["code"] == "survey")
+        self.assertEqual(survey["full_sync"]["state"], "failed")
+        self.assertIn("retry", survey["full_sync"]["error"])
+
+    def test_source_total_requires_counts_for_every_supported_category(self):
+        from apps.establishments.models import RegistrySyncCursor
+        RegistrySyncCursor.objects.create(source_id="survey", kind_id="pharmacy", source_total=25000)
+        def survey_status():
+            return next(row for row in self.client.get("/api/v1/registry/systems/").data["systems"] if row["code"] == "survey")
+        self.assertIsNone(survey_status()["source_total"])
+        RegistrySyncCursor.objects.create(source_id="survey", kind_id="wholesaler", source_total=3000)
+        self.assertEqual(survey_status()["source_total"], 28000)
+        self.assertEqual(survey_status()["linked_count"], 0)
+
+    @patch.dict(os.environ, {"MANDI_SYNC_USERNAME": "systems-manager"})
+    @patch("apps.integrations.management.commands.sync_registries.sync_all", return_value={"created": 3, "failed": 1})
+    def test_worker_does_not_mark_partial_pass_done(self, sync):
+        self.client.post("/api/v1/registry/systems/licensing/full-sync/", {}, format="json")
+        call_command("sync_registries", "--once", "--source", "licensing")
+        request = RegistrySyncRequest.objects.get()
+        self.assertEqual(request.state, "failed")
+        self.assertEqual(request.result["created"], 3)
+        self.assertEqual(request.result["failed"], 1)
+        self.assertTrue(request.error)
+
     @patch.dict(os.environ, {"MANDI_SYNC_USERNAME": "systems-manager"})
     @patch.dict(ADAPTERS, {"licensing": FakeLicensingAdapter()})
     @override_settings(LICENSING_SYNC_ENABLED=False)

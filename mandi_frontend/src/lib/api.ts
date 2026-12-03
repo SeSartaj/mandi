@@ -82,6 +82,10 @@ export type Employee = {
   groups: number[];
   restrict_checklist_access: boolean;
   allowed_checklists: number[];
+  is_superuser: boolean;
+  restrict_establishment_access: boolean;
+  allowed_provinces: number[];
+  allowed_establishment_types: string[];
 };
 export type EmployeeGroupInfo = {
   id: number;
@@ -148,6 +152,8 @@ export type Establishment = {
   longitude: number | null;
   source_links: SourceLink[];
   primary_source?: string | null;
+  inspection_count?: number;
+  last_inspection_at?: string | null;
   inspection_stats?: {
     total: number;
     this_year: number;
@@ -195,9 +201,11 @@ export type DashboardEmployeeActivity = {
 export type ChecklistQuestion = {
   name: string;
   label: string;
+  label_translations?: Record<string, string>;
   type: string;
   group: string;
-  choices: { value: string; label: string }[];
+  group_translations?: Record<string, string>;
+  choices: { value: string; label: string; translations?: Record<string, string> }[];
 };
 export type SubmissionGroup = {
   checklist_id: number;
@@ -266,6 +274,7 @@ export type SubmissionAnswer = {
   display: string;
   type: string;
   group: string;
+  accuracy?: number | null;
   media: SubmissionAnswerMedia[];
 };
 export type Submission = {
@@ -277,11 +286,31 @@ export type Submission = {
   establishment_kind: string | null;
   checklist_id: number | null;
   checklist_name: string | null;
+  submitted_by?: string | null;
   form_version: string;
   submitted_at: string | null;
+  entry?: SubmissionEntry;
   scores: SubmissionScores;
   answers: SubmissionAnswer[];
   attachments: SubmissionAttachment[];
   form_url: string | null;
   data: Record<string, unknown>;
+};
+export type SubmissionEntry = {
+  started_at: string | null;
+  finished_at: string | null;
+  duration_seconds: number | null;
+  location: { latitude: number; longitude: number; accuracy: number | null } | null;
+};
+export type SubmissionActivityData = {
+  entry: SubmissionEntry;
+  audit: {
+    status: "available" | "not_recorded" | "unavailable" | "invalid";
+    starts: number | null;
+    exits: number | null;
+    resumes: number | null;
+    outside_seconds: number | null;
+    interruptions: { left_at: string; returned_at: string; seconds: number }[];
+    events: { type: string; at: string; terminal?: boolean }[];
+  };
 };

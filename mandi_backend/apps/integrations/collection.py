@@ -172,11 +172,15 @@ def submissions(
     date_from=None,
     date_to=None,
     answer_filters=None,
+    submitter=None,
 ):
     require(actor, "establishments.view_establishment")
     qs = CollectionSubmission.objects.select_related(
         "deployment__checklist", "establishment"
     )
+    from apps.accounts.services import scope_establishments
+    from apps.establishments.models import Establishment
+    qs = qs.filter(establishment_id__in=scope_establishments(actor, Establishment.objects.all()).values("pk")) if not actor.is_superuser and actor.restrict_establishment_access else qs
     qs = scope_checklists(actor, qs, "deployment__checklist_id")
     if checklist_id:
         require_checklist_access(actor, checklist_id)
@@ -185,6 +189,17 @@ def submissions(
         qs = qs.filter(establishment_id=establishment_id)
     if establishment_kind:
         qs = qs.filter(establishment__kind_id=establishment_kind)
+    if submitter:
+        from django.db.models.fields.json import KeyTextTransform, KeyTransform
+
+        provider_name, project_id, remote_id = submitter.split(":", 2)
+        qs = qs.filter(deployment__provider=provider_name, deployment__project_id=project_id).alias(
+            odk_submitter=KeyTextTransform("submitterId", KeyTransform("__system", "data")),
+            legacy_submitter=KeyTextTransform("_submitted_by", "data"),
+        ).filter(
+            Q(odk_submitter=remote_id)
+            | Q(odk_submitter__isnull=True, legacy_submitter=remote_id)
+        )
     if search:
         qs = qs.filter(
             Q(establishment__name__icontains=search)
@@ -219,10 +234,20 @@ def questions(actor, checklist_id):
     )
     schema = (deployment.schema if deployment else {}) or {}
     labels = schema.get("labels") or {}
+    label_translations = schema.get("label_translations") or {}
     types = schema.get("types") or {}
     groups = schema.get("groups") or {}
+    group_translations = schema.get("group_translations") or {}
     paths = schema.get("paths") or {}
     order = schema.get("order") or list(labels)
+    choice_translations = schema.get("choice_translations") or {}
+    if deployment and (not label_translations or not choice_translations):
+        from .submissions import form_schema_from_xlsform
+
+        recovered = form_schema_from_xlsform(deployment.checklist)
+        label_translations = {**recovered.get("label_translations", {}), **label_translations}
+        choice_translations = {**recovered.get("choice_translations", {}), **choice_translations}
+        group_translations = {**recovered.get("group_translations", {}), **group_translations}
     result = []
     for name in order:
         if not name or name not in labels:
@@ -235,10 +260,16 @@ def questions(actor, checklist_id):
             {
                 "name": name,
                 "label": labels.get(name) or name,
+                "label_translations": label_translations.get(name, {}),
                 "type": types.get(name, ""),
                 "group": groups.get(group, ""),
+                "group_translations": group_translations.get(group, {}),
                 "choices": [
-                    {"value": str(value), "label": label}
+                    {
+                        "value": str(value),
+                        "label": label,
+                        "translations": choice_translations.get(name, {}).get(str(value), {}),
+                    }
                     for value, label in (schema.get("choices", {}).get(name) or {}).items()
                 ],
             }
@@ -363,6 +394,8 @@ def sync(actor, checklist_id=None):
 
 @transaction.atomic
 def provision(actor, user, checklist_ids):
+    if actor.restrict_establishment_access and not actor.is_superuser:
+        raise ValidationError("Collection access cannot enforce establishment restrictions.")
     if isinstance(checklist_ids, int):
         checklist_ids = [checklist_ids]
     checklist_ids = sorted({int(checklist_id) for checklist_id in checklist_ids})
@@ -432,6 +465,8 @@ def provision(actor, user, checklist_ids):
             assigned = []
             try:
                 for deployment in new_deployments:
+                    adapter.assign_scope(deployment, remote_id, user)
+                for deployment in new_deployments:
                     adapter.assign_collector(deployment, remote_id)
                     assigned.append(deployment)
                 created = _create_grants(user, new_deployments, remote_id)
@@ -451,6 +486,8 @@ def provision(actor, user, checklist_ids):
         remote_id = remote["id"]
         assigned = []
         try:
+            for deployment in new_deployments:
+                adapter.assign_scope(deployment, remote_id, user)
             for deployment in new_deployments:
                 adapter.assign_collector(deployment, remote_id)
                 assigned.append(deployment)

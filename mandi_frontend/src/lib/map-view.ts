@@ -29,7 +29,7 @@ export function readMapView(): MapView {
       typeof view.zoom === "number" &&
       Number.isFinite(view.zoom) &&
       view.zoom >= 2 &&
-      view.zoom <= 18.5 &&
+      view.zoom <= 22 &&
       typeof view.bearing === "number" &&
       Number.isFinite(view.bearing) &&
       typeof view.pitch === "number" &&

@@ -38,12 +38,12 @@ class EstablishmentMapTests(TestCase):
         self.assertGreater(response.data["results"][1]["distance_km"], 0)
         self.assertEqual(self.client.get("/api/v1/establishments/nearby/", {"latitude": 91, "longitude": 0}).status_code, 400)
 
-    def test_map_returns_points_inside_viewport_and_skips_outside_zoom_range(self):
+    def test_map_returns_points_inside_viewport_at_high_zoom(self):
         for key, lat, lon in [("inside", 34.5, 69.2), ("outside", 35.5, 69.2)]:
             sync_registry_record(self.actor, "licensing", "pharmacy", self.record(key, lat, lon))
 
         response = self.client.get("/api/v1/establishments/map/", {
-            "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 12,
+            "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 13,
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual([row["name"] for row in response.data["results"]], ["inside"])
@@ -51,10 +51,10 @@ class EstablishmentMapTests(TestCase):
         self.assertEqual(response.data["results"][0]["longitude"], 69.2)
 
         response = self.client.get("/api/v1/establishments/map/", {
-            "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 19,
+            "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 22,
         })
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["results"], [])
+        self.assertEqual([row["name"] for row in response.data["results"]], ["inside"])
 
     def test_complete_address_is_preserved_without_coordinates(self):
         raw = {"application_id": "one", "name": "One", "address": {"address": {"house_number": "12", "street": "Market Road", "not_precise_address": "Near hospital"}}}
@@ -76,7 +76,7 @@ class EstablishmentMapTests(TestCase):
         sync_registry_record(self.actor, "licensing", "pharmacy", record)
         nearby = self.client.get("/api/v1/establishments/nearby/", {"latitude": 34.5, "longitude": 69.2})
         viewport = self.client.get("/api/v1/establishments/map/", {
-            "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 12,
+            "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 13,
         })
         for row in (nearby.data["results"][0], viewport.data["results"][0]):
             self.assertEqual(row["owner"], "Ahmad Karimi")

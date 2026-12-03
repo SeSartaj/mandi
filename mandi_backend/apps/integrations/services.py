@@ -7,6 +7,7 @@ from . import documents
 
 
 def source_candidates(actor, source, kind, search="", page=1, page_size=20):
+    require_unrestricted_registry(actor)
     require(actor, "establishments.view_sourcelink")
     from .registry import adapter_for
     adapter = adapter_for(source)
@@ -18,6 +19,7 @@ def source_candidates(actor, source, kind, search="", page=1, page_size=20):
 
 
 def source_record(actor, source, external_id, kind):
+    require_unrestricted_registry(actor)
     require(actor, "establishments.view_sourcelink")
     from .registry import adapter_for
     adapter = adapter_for(source)
@@ -36,7 +38,7 @@ def establishment_choices(actor, kind=None, checklist_id=None):
     from apps.accounts.services import require_checklist_access
     from apps.establishments.services import list_establishments
 
-    qs = list_establishments(actor, {"kind": kind} if kind else {})
+    qs = list_establishments(actor, {"kind": kind} if kind else {}).select_related("province")
     if checklist_id:
         require_checklist_access(actor, checklist_id)
         qs = qs.filter(
@@ -52,6 +54,7 @@ def establishment_choices(actor, kind=None, checklist_id=None):
 
 
 def source_search(actor, source, kind, search="", page=1, page_size=20, filters=None):
+    require_unrestricted_registry(actor)
     require(actor, "establishments.view_sourcelink")
     from .registry import adapter_for
     adapter = adapter_for(source)
@@ -188,3 +191,9 @@ def source_detail(actor, establishment_id, source, include_sensitive=None):
                     source,
                 )
     raise ValidationError("This source is temporarily unavailable; the local establishment remains accessible.")
+
+
+def require_unrestricted_registry(actor):
+    from rest_framework.exceptions import PermissionDenied
+    if actor.is_authenticated and not actor.is_superuser and actor.restrict_establishment_access:
+        raise PermissionDenied("External registry access is unavailable with establishment restrictions.")

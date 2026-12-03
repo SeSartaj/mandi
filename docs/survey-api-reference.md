@@ -180,3 +180,22 @@ docker compose exec registry-worker python manage.py sync_registries --once --so
   primary `survey` mapping.
 - Only pharmacy and wholesale Survey records are imported. Any other Mandi
   establishment type is rejected for this source.
+
+## Sync completion and location review
+
+A full pass with any failed records/pages is **failed**, even when other records
+were successfully imported. Check both the full-pass result and the latest
+per-category cursor errors. A `next_page` value alone does not prove that the
+entire upstream dataset was imported. Repeated polling retries records on later
+passes; restarting the worker does not reset saved cursors.
+
+Survey address object IDs are retained and translated using reviewed location
+mappings. See [province and district mappings](registry-and-evidence.md#province-and-district-mappings)
+for reviewing the queue and reconciling existing records without an upstream call.
+
+The External systems screen distinguishes **Linked in Mandi** from records newly
+created in a particular pass. Saved category counts (`source_total` and
+`source_total_at` on `RegistrySyncCursor`) supply a last-reported source total
+once both pharmacy and wholesale list requests have succeeded. Source downtime
+leaves this total unavailable or stale; it does not turn a partial import into a
+successful full sync.

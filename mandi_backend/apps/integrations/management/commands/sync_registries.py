@@ -100,10 +100,13 @@ class Command(BaseCommand):
                 request.save(update_fields=["state", "started_at"])
                 logger.info("Complete registry sync (%s) is waiting for the current batch.", source)
             else:
-                request.state = "done"
+                request.state = "failed" if counts.get("failed") else "done"
                 request.result = counts
                 request.finished_at = timezone.now()
-                request.error = ""
+                request.error = (
+                    "Complete sync finished with failures. Check the source connection and retry the failed records."
+                    if counts.get("failed") else ""
+                )
                 request.save(update_fields=["state", "result", "finished_at", "error"])
                 logger.info("Complete registry sync (%s) counts: %s", source, counts)
             return

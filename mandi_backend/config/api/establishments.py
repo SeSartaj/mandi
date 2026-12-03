@@ -1,9 +1,11 @@
 from apps.accounts import services as accounts
 from apps.establishments import services as establishments
 from apps.establishments.models import Establishment, SourceLink
+from apps.establishments.map_clusters import MAX_POINT_RESULTS, POINT_ZOOM, map_clusters
 from apps.integrations import collection
 from apps.integrations import documents
 from apps.integrations import services as integrations
+from django.db.models import Count, F, Max, Q
 from django.http import HttpResponse
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny
@@ -16,11 +18,26 @@ from .serializers import EstablishmentSerializer, SourceLinkSerializer
 
 class Establishments(APIView):
     def get(self, request):
+        scoped_submissions = collection.submissions(request.user).order_by().values("pk")
+        visible = Q(collection_submissions__in=scoped_submissions)
+        queryset = establishments.list_establishments(request.user, filters(request)).annotate(
+            inspection_count=Count("collection_submissions", filter=visible),
+            last_inspection_at=Max("collection_submissions__submitted_at", filter=visible),
+        )
+        ordering = request.query_params.get("ordering", "")
+        field = ordering.lstrip("-")
+        if field in {"inspection_count", "last_inspection_at"}:
+            expression = (
+                F(field).desc(nulls_last=True)
+                if ordering.startswith("-")
+                else F(field).asc(nulls_last=True)
+            )
+            queryset = queryset.order_by(expression, "name", "pk")
+        else:
+            queryset = queryset.order_by("name", "pk")
         return paginated(
             request,
-            establishments.list_establishments(
-                request.user, filters(request)
-            ).prefetch_related("source_links"),
+            queryset.select_related("province", "district").prefetch_related("source_links"),
             EstablishmentSerializer,
         )
 
@@ -33,6 +50,12 @@ class Establishments(APIView):
             ).data,
             status=201,
         )
+
+
+class EstablishmentDistrictOptions(APIView):
+    def get(self, request):
+        options = filters(request)
+        return Response(establishments.district_filter_options(request.user, options.get("province")))
 
 
 class EstablishmentDetail(APIView):
@@ -55,6 +78,7 @@ class EstablishmentDetail(APIView):
 # endpoints read the values from the source links so the popup renders the same
 # details wherever a marker is clicked.
 MAP_DETAIL_KEYS = (
+    "street",
     "neighborhood",
     "village",
     "house_number",
@@ -118,9 +142,7 @@ def map_row(*, id, name, kind, address, latitude, longitude, details=None, **are
 
 
 class EstablishmentsMap(APIView):
-    """Return only geocoded establishments inside the requested map viewport."""
-
-    max_results = 2500
+    """Return complete area counts, or bounded street-level establishment pins."""
 
     def get(self, request):
         accounts.require(request.user, "establishments.view_establishment")
@@ -131,6 +153,7 @@ class EstablishmentsMap(APIView):
             east = serializers.FloatField(min_value=-180, max_value=180)
             north = serializers.FloatField(min_value=-90, max_value=90)
             zoom = serializers.FloatField(min_value=0, max_value=24)
+            kinds = serializers.CharField(required=False, allow_blank=True, max_length=2000)
 
             def validate(self, values):
                 if values["south"] >= values["north"]:
@@ -138,43 +161,52 @@ class EstablishmentsMap(APIView):
                 return values
 
         values = validated(Input, request.query_params)
-        if values["zoom"] < 5 or values["zoom"] > 18.5:
-            return Response({"results": [], "count": 0, "truncated": False})
-
-        from django.contrib.gis.geos import Polygon
-        from django.db.models import Q
-
-        query = Establishment.objects.filter(location__isnull=False)
+        # The indexed coordinate projection is synced with location on save.
+        # Numeric bounds stay rectangular across wide/world views; geography
+        # polygon edges follow great circles and cannot represent those views.
+        query = accounts.scope_establishments(request.user, Establishment.objects.filter(
+            location__isnull=False,
+            latitude__gte=values["south"], latitude__lte=values["north"],
+        ))
         if values["west"] <= values["east"]:
-            bounds = Polygon.from_bbox((
-                values["west"], values["south"], values["east"], values["north"]
-            ))
-            bounds.srid = 4326
-            query = query.filter(location__bboverlaps=bounds)
+            query = query.filter(longitude__gte=values["west"], longitude__lte=values["east"])
         else:
-            west_bounds = Polygon.from_bbox((values["west"], values["south"], 180, values["north"]))
-            east_bounds = Polygon.from_bbox((-180, values["south"], values["east"], values["north"]))
-            west_bounds.srid = east_bounds.srid = 4326
             query = query.filter(
-                Q(location__bboverlaps=west_bounds) | Q(location__bboverlaps=east_bounds)
+                Q(longitude__gte=values["west"]) | Q(longitude__lte=values["east"])
             )
 
-        rows = list(
-            query.order_by("id")
-            .values(
-                "id",
-                "name",
-                "kind_id",
-                "address",
-                "location",
-                "province__name",
-                "province__name_local",
-                "district__name",
-                "district__name_local",
-            )[: self.max_results + 1]
+        kind_counts = dict(
+            query.order_by().values("kind_id").annotate(total=Count("pk"))
+            .values_list("kind_id", "total")
         )
-        truncated = len(rows) > self.max_results
-        rows = rows[: self.max_results]
+        if "kinds" in values:
+            kinds = {kind for kind in values["kinds"].split(",") if kind}
+            query = query.filter(kind_id__in=kinds)
+            count = sum(total for kind, total in kind_counts.items() if kind in kinds)
+        else:
+            count = sum(kind_counts.values())
+
+        rows = []
+        if values["zoom"] >= POINT_ZOOM and count <= MAX_POINT_RESULTS:
+            rows = list(
+                query.order_by("id").values(
+                    "id",
+                    "name",
+                    "kind_id",
+                    "address",
+                    "location",
+                    "province__name",
+                    "province__name_local",
+                    "district__name",
+                    "district__name_local",
+                )[: MAX_POINT_RESULTS + 1]
+            )
+        if count and (values["zoom"] < POINT_ZOOM or count > MAX_POINT_RESULTS or len(rows) > MAX_POINT_RESULTS):
+            clusters = map_clusters(query, values)
+            return Response({
+                "results": [], "clusters": clusters, "kind_counts": kind_counts,
+                "count": sum(cluster["count"] for cluster in clusters), "truncated": False,
+            })
         details_by_id = linked_map_details(row["id"] for row in rows)
         return Response(
             {
@@ -194,8 +226,10 @@ class EstablishmentsMap(APIView):
                     )
                     for row in rows
                 ],
+                "clusters": [],
+                "kind_counts": kind_counts,
                 "count": len(rows),
-                "truncated": truncated,
+                "truncated": False,
             }
         )
 
@@ -270,6 +304,7 @@ class SourceDocument(APIView):
             token_source, url = documents.from_token(values["token"])
             return documents.response(token_source, url)
         documents.require_viewer(request.user)
+        integrations.require_unrestricted_registry(request.user)
         if not values.get("url"):
             raise serializers.ValidationError({"url": "A document URL is required."})
         return documents.response(source, values["url"])
@@ -292,6 +327,7 @@ class EstablishmentsCsv(APIView):
     def get(self, request):
         # The CSV includes Licensing contact details used by deployed forms.
         accounts.require(request.user, "inspections.deploy_checklist")
+        integrations.require_unrestricted_registry(request.user)
         response = HttpResponse(
             establishments.establishment_choice_csv(),
             content_type="text/csv; charset=utf-8",
@@ -377,13 +413,14 @@ def latest_full_sync(system):
     latest = system.sync_requests.order_by("-requested_at").first()
     if latest is None:
         return None
+    had_failures = latest.state == "done" and bool(latest.result.get("failed"))
     return {
-        "state": latest.state,
+        "state": "failed" if had_failures else latest.state,
         "requested_at": latest.requested_at,
         "started_at": latest.started_at,
         "finished_at": latest.finished_at,
         "result": latest.result,
-        "error": latest.error,
+        "error": latest.error or ("Complete sync finished with failures; retry is required." if had_failures else ""),
     }
 
 
@@ -395,6 +432,7 @@ class RegistrySystems(APIView):
         from apps.establishments.models import ExternalSystem, RegistrySyncCursor, RegistrySyncRequest
         from apps.integrations import licensing, survey
         from apps.integrations.registry import ADAPTERS
+        from apps.integrations.models import ProvinceMapping, DistrictMapping
 
         accounts.require(request.user, "establishments.view_establishment")
         can_trigger = all(
@@ -422,7 +460,16 @@ class RegistrySystems(APIView):
                     "last_success_at",
                     "last_error",
                     "counts",
+                    "source_total",
+                    "source_total_at",
                 )
+            )
+            expected_kinds = getattr(adapter, "kinds", {}) if adapter else {}
+            reported = {state["kind_id"]: state["source_total"] for state in states}
+            source_total = (
+                sum(reported[kind] for kind in expected_kinds)
+                if expected_kinds and all(reported.get(kind) is not None for kind in expected_kinds)
+                else None
             )
             systems.append({
                 "code": system.code,
@@ -433,6 +480,12 @@ class RegistrySystems(APIView):
                 "can_sync": syncable and can_trigger,
                 "states": states,
                 "full_sync": latest_full_sync(system),
+                "linked_count": SourceLink.objects.filter(source=system.code).count(),
+                "source_total": source_total,
+                "location_review": {
+                    "provinces": ProvinceMapping.objects.filter(source=system, province__isnull=True).count(),
+                    "districts": DistrictMapping.objects.filter(source=system, district__isnull=True).count(),
+                },
             })
         intervals = []
         if settings.LICENSING_SYNC_ENABLED:
@@ -449,6 +502,7 @@ class RegistrySystems(APIView):
 class RegistrySystemSync(APIView):
     """Run one bounded sync batch for a directly supported external system."""
     def post(self, request, code):
+        integrations.require_unrestricted_registry(request.user)
         from django.conf import settings
         from apps.establishments.models import ExternalSystem
         from apps.integrations import licensing, survey
@@ -477,6 +531,7 @@ class RegistrySystemFullSync(APIView):
     """Queue one complete pass; the registry worker executes it in the background."""
 
     def post(self, request, code):
+        integrations.require_unrestricted_registry(request.user)
         from django.db import IntegrityError, transaction
         from apps.establishments.models import ExternalSystem, RegistrySyncRequest
         from apps.integrations import licensing, survey
@@ -532,9 +587,9 @@ class NearbyEstablishments(APIView):
         if not all(math.isfinite(value) for value in center.values()):
             raise serializers.ValidationError("Invalid coordinates.")
         point = Point(center["longitude"], center["latitude"], srid=4326)
-        candidates = Establishment.objects.filter(
+        candidates = accounts.scope_establishments(request.user, Establishment.objects.filter(
             location__dwithin=(point, D(km=1))
-        ).annotate(distance=Distance("location", point)).order_by("distance", "pk")
+        )).annotate(distance=Distance("location", point)).order_by("distance", "pk")
         candidate_ids = list(candidates.values_list("pk", flat=True))
         details_by_id = linked_map_details(candidate_ids)
         rows = []

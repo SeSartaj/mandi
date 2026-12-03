@@ -26,12 +26,16 @@ export function DeferredMap({
   address,
   kind,
   area,
+  submissionLocation = false,
+  accuracyMeters,
 }: {
   location: { latitude: number; longitude: number };
   name?: string;
   address?: string | null;
   kind?: string;
   area?: AddressFieldValue;
+  submissionLocation?: boolean;
+  accuracyMeters?: number | null;
 }) {
   const { t } = useTranslation();
   const container = useRef<HTMLDivElement>(null);
@@ -66,7 +70,15 @@ export function DeferredMap({
     <div ref={container} className="h-80 w-full">
       {visible ? (
         <Suspense fallback={placeholder}>
-          <LocationMap {...location} name={name} address={address} kind={kind} area={area} />
+          <LocationMap
+            {...location}
+            name={name}
+            address={address}
+            kind={kind}
+            area={area}
+            submissionLocation={submissionLocation}
+            accuracyMeters={accuracyMeters}
+          />
         </Suspense>
       ) : (
         placeholder
@@ -102,8 +114,27 @@ function label(key: string) {
   const words = key.replaceAll("_", " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
-export function SourceValue({ value }: { value: unknown }) {
+export function SourceValue({
+  value,
+  mode = "default",
+}: {
+  value: unknown;
+  mode?: "default" | "location";
+}) {
   const { t, i18n } = useTranslation();
+  if (mode === "location") {
+    const point = value as { latitude?: unknown; longitude?: unknown } | null;
+    const latitude = Number(point?.latitude);
+    const longitude = Number(point?.longitude);
+    if (
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      Math.abs(latitude) > 90 ||
+      Math.abs(longitude) > 180
+    )
+      return <span className="text-muted-foreground">—</span>;
+    return <DeferredMap location={{ latitude, longitude }} />;
+  }
   if (value === null || value === undefined || value === "")
     return <span className="text-muted-foreground">—</span>;
   if (typeof value === "boolean") return <span>{t(value ? "Yes" : "No")}</span>;
@@ -179,12 +210,23 @@ export function SourceValue({ value }: { value: unknown }) {
     master: "Master",
     master_degree: "Master's degree",
     pharmacy: "Pharmacy",
+    Pharmacy: "Pharmacy",
+    Factory: "Factory",
+    Wholesale: "Wholesaler",
+    Company: "Importer",
     factory: "Factory",
     wholesale: "Wholesaler",
     wholesaler: "Wholesaler",
     company: "Importer",
     yes: "Yes",
     no: "No",
+    male: "Male",
+    female: "Female",
+    other: "Other",
+    none: "None",
+    electric: "Electronic",
+    afghanistan: "Afghanistan",
+    "Personal hospital": "Personal hospital",
   };
   if (isDocumentLink(text))
     return (
@@ -217,6 +259,14 @@ function SectionFields({
   showLocationMap: boolean;
 }) {
   const { t } = useTranslation();
+  const fieldLabel = (value: string) => {
+    const attachment = /^(Owner|Sharia lawyer|Staff (\d+)(?: \((.*?)\))?) — (NID document|Technical card document|Sharia lawyer document)$/.exec(value);
+    if (!attachment) return t(value);
+    const person = attachment[2]
+      ? `${t("Staff {{number}}", { number: attachment[2] })}${attachment[3] ? ` (${attachment[3]})` : ""}`
+      : t(attachment[1]);
+    return `${person} — ${t(attachment[4])}`;
+  };
   return (
     <>
       <dl className="grid min-w-0 gap-x-8 gap-y-6 sm:grid-cols-2">
@@ -231,7 +281,7 @@ function SectionFields({
                     : "text-muted-foreground mb-1 text-sm"
                 }
               >
-                {t(field.label)}
+                {fieldLabel(field.label)}
               </dt>
               <dd className="text-base leading-relaxed">
                 <SourceValue
@@ -247,9 +297,12 @@ function SectionFields({
         })}
       </dl>
       {section.location && showLocationMap && (
-        <div className="mt-5">
-          <DeferredMap location={section.location} />
-        </div>
+        <dl className="mt-5 grid min-w-0 gap-x-8 gap-y-2">
+          <dt className="text-muted-foreground text-sm">{t("Location")}</dt>
+          <dd className="min-w-0">
+            <SourceValue value={section.location} mode="location" />
+          </dd>
+        </dl>
       )}
     </>
   );

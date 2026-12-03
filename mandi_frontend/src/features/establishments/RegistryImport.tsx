@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Can } from "@/components/Can";
 import { AppDialog } from "@/components/public/AppDialog";
+import { Select } from "@/components/ui/custom/Select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useApiQuery } from "@/features/shared/api";
@@ -72,13 +73,14 @@ export default function RegistryImport() {
         )}
       >
         <div className="space-y-4">
-          <label className="block">
-            {t("Source system")}
-            <select
-              className="block w-full rounded border p-2"
+          <div>
+            <span>{t("Source system")}</span>
+            <Select
+              placeholder={t("Source system")}
+              className="w-full"
               value={source}
-              onChange={(e) => {
-                const next = e.target.value;
+              onChange={(value) => {
+                const next = String(value);
                 setSource(next);
                 const nextSystem = catalog.data?.systems.find((item) => item.code === next);
                 const allowed = catalog.data?.types.filter(
@@ -90,87 +92,83 @@ export default function RegistryImport() {
                 setPage(1);
                 mutation.reset();
               }}
-            >
-              {catalog.data?.systems
+              options={(catalog.data?.systems ?? [])
                 .filter((item) => item.searchable !== false)
-                .map((item) => (
-                  <option key={item.code} value={item.code}>
-                    {item.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label className="block">
-            {t("Type")}
-            <select
-              className="block w-full rounded border p-2"
+                .map((item) => ({ value: item.code, label: item.name }))}
+            />
+          </div>
+          <div>
+            <span>{t("Type")}</span>
+            <Select
+              placeholder={t("Type")}
+              className="w-full"
               value={kind}
-              onChange={(e) => {
-                setKind(e.target.value);
+              onChange={(value) => {
+                setKind(String(value));
                 setPage(1);
                 mutation.reset();
               }}
-            >
-              {types?.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={(types ?? []).map((item) => ({ value: item.code, label: item.name }))}
+            />
+          </div>
           {source === "survey" && (
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block">
-                {t("Province")}
-                <select
-                  className="block w-full rounded border p-2"
+              <div>
+                <span>{t("Province")}</span>
+                <Select
+                  placeholder={t("Province")}
+                  className="w-full"
                   value={province}
-                  onChange={(e) => {
-                    setProvince(e.target.value);
+                  onChange={(value) => {
+                    setProvince(String(value));
                     setPage(1);
                   }}
-                >
-                  <option value="">{t("All")}</option>
-                  {catalog.data?.provinces.map((item) => (
-                    <option key={item.id} value={item.name}>
-                      {item.name_local || item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                {t("Status")}
-                <select
-                  className="block w-full rounded border p-2"
+                  options={[
+                    { value: "", label: t("All") },
+                    ...(catalog.data?.provinces ?? []).map((item) => ({
+                      value: item.name,
+                      label: item.name_local || item.name,
+                    })),
+                  ]}
+                />
+              </div>
+              <div>
+                <span>{t("Status")}</span>
+                <Select
+                  placeholder={t("Status")}
+                  className="w-full"
                   value={status}
-                  onChange={(e) => {
-                    setStatus(e.target.value);
+                  onChange={(value) => {
+                    setStatus(String(value));
                     setPage(1);
                   }}
-                >
-                  <option value="">{t("All")}</option>
-                  <option value="ongoing">{t("Ongoing")}</option>
-                  <option value="completed">{t("Completed")}</option>
-                  <option value="rejected">{t("Rejected")}</option>
-                </select>
-              </label>
-              <label className="block">
-                {t("Grade")}
-                <select
-                  className="block w-full rounded border p-2"
+                  options={[
+                    { value: "", label: t("All") },
+                    { value: "ongoing", label: t("Ongoing") },
+                    { value: "completed", label: t("Completed") },
+                    { value: "rejected", label: t("Rejected") },
+                  ]}
+                />
+              </div>
+              <div>
+                <span>{t("Grade")}</span>
+                <Select
+                  placeholder={t("Grade")}
+                  className="w-full"
                   value={grade}
-                  onChange={(e) => {
-                    setGrade(e.target.value);
+                  onChange={(value) => {
+                    setGrade(String(value));
                     setPage(1);
                   }}
-                >
-                  <option value="">{t("All")}</option>
-                  <option value="1">1</option>
-                  <option value="2">2</option>
-                  <option value="3">3</option>
-                  <option value="none">{t("None")}</option>
-                </select>
-              </label>
+                  options={[
+                    { value: "", label: t("All") },
+                    { value: "1", label: "1" },
+                    { value: "2", label: "2" },
+                    { value: "3", label: "3" },
+                    { value: "none", label: t("None") },
+                  ]}
+                />
+              </div>
             </div>
           )}
           <form

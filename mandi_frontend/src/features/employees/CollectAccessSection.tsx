@@ -110,12 +110,7 @@ export function CollectAccessSection({
     );
 
   return (
-    <PageSection
-      title={t("ODK Collect access")}
-      description={t(
-        "Employees receive one ODK credential per project. The credential is shown once when it is created.",
-      )}
-    >
+    <PageSection title={t("ODK Collect access")}>
       <div className="space-y-6">
         {projectDirectory && !projectDirectory.available ? (
           <p className="text-muted-foreground text-sm">
@@ -163,10 +158,6 @@ export function CollectAccessSection({
                       <h4 className="font-semibold break-words">
                         {projectName(credential.project_id)}
                       </h4>
-                      <p className="text-muted-foreground text-xs">
-                        {t("Project ID")} {credential.project_id} · {t("Credential")}{" "}
-                        <code>{credential.remote_id}</code>
-                      </p>
                     </div>
                     <Badge variant="secondary">
                       {t("{{count}} forms", { count: credential.checklists.length })}
@@ -176,7 +167,7 @@ export function CollectAccessSection({
                     {credential.checklists.map((item) => (
                       <div
                         key={item.grant_id}
-                        className="flex items-center justify-between gap-3 rounded-lg border p-2 text-sm"
+                        className="flex items-center justify-between gap-3 border-t py-2 text-sm"
                       >
                         <span className="min-w-0 break-words">{item.checklist_name}</span>
                         <Button
@@ -199,11 +190,6 @@ export function CollectAccessSection({
         <section className="space-y-3">
           <div>
             <h3 className="text-sm font-semibold">{t("Add checklists")}</h3>
-            <p className="text-muted-foreground text-xs">
-              {t(
-                "Checklists from the same project share one credential. Different projects create separate credentials.",
-              )}
-            </p>
           </div>
 
           {grouped.length === 0 ? (
@@ -211,12 +197,9 @@ export function CollectAccessSection({
           ) : (
             <div className="space-y-4">
               {grouped.map(([projectId, items]) => (
-                <div key={projectId} className="rounded-xl border p-4">
+                <div key={projectId}>
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <p className="font-medium">{projectName(projectId)}</p>
-                    <Badge variant="outline">
-                      {t("Project ID")} {projectId}
-                    </Badge>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {items.map((checklist) => (
@@ -232,7 +215,6 @@ export function CollectAccessSection({
                         />
                         <span>
                           <span className="block font-medium">{checklist.name}</span>
-                          <code className="text-muted-foreground text-xs">{checklist.code}</code>
                         </span>
                       </label>
                     ))}
@@ -286,9 +268,6 @@ export function CollectAccessSection({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="font-semibold">{projectName(credential.project_id)}</h4>
-                    <Badge variant="secondary">
-                      {t("Project ID")} {credential.project_id}
-                    </Badge>
                   </div>
                   <p className="text-muted-foreground text-sm">
                     {credential.checklists.map((item) => item.checklist_name).join(", ")}

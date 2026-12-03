@@ -57,12 +57,14 @@ def get_employee(actor, pk):
 @transaction.atomic
 def create_employee(actor, data):
     require(actor, "accounts.add_user")
+    if actor.restrict_establishment_access and not actor.is_superuser:
+        raise PermissionDenied("Restricted users cannot manage accounts.")
     values = dict(data)
     password = values.pop("password")
     group_ids = values.pop("group_ids", [])
     if group_ids:
         require(actor, "accounts.change_user")
-    groups = list(Group.objects.filter(pk__in=group_ids, name__startswith="Mandi "))
+    groups = list(Group.objects.filter(pk__in=group_ids))
     if len(groups) != len(set(group_ids)):
         raise ValidationError({"group_ids": "Select known Mandi permission groups."})
     email = values.pop("email").strip().lower()
@@ -75,6 +77,7 @@ def create_employee(actor, data):
         raise ValidationError({"password": exc.messages}) from exc
     user.set_password(password)
     user.save()
+    validate_group_assignment(actor, groups)
     user.groups.set(groups)
     return user
 
@@ -82,7 +85,7 @@ def create_employee(actor, data):
 def permission_groups(actor):
     require(actor, "auth.view_group")
     return (
-        Group.objects.filter(name__startswith="Mandi ")
+        Group.objects.all()
         .prefetch_related("permissions__content_type")
         .order_by("name")
     )
@@ -110,6 +113,8 @@ def update_employee(actor, pk, data):
     from apps.integrations.models import CollectorGrant
 
     require(actor, "accounts.change_user")
+    if actor.restrict_establishment_access and not actor.is_superuser:
+        raise PermissionDenied("Restricted users cannot manage accounts.")
     user = get_object_or_404(get_user_model().objects.select_for_update(), pk=pk)
     if user.is_superuser and not actor.is_superuser:
         raise PermissionDenied("Only a superuser can manage another superuser.")
@@ -130,7 +135,22 @@ def update_employee(actor, pk, data):
         raise ValidationError(
             "Revoke this employee's collection access before changing their account or checklist access."
         )
-    for key in ("display_name", "position", "is_active", "restrict_checklist_access"):
+    scope_keys = ("restrict_establishment_access", "province_ids", "establishment_type_ids")
+    if any(key in data for key in scope_keys) and CollectorGrant.objects.filter(user=user, active=True).exists():
+        raise ValidationError("Revoke collection access before changing establishment access.")
+    if any(key in data for key in scope_keys) and not actor.is_superuser:
+        raise PermissionDenied("Only a superuser can change establishment access.")
+    if user.pk == actor.pk and any(key in data for key in scope_keys):
+        raise ValidationError("Ask another administrator to change your own access.")
+    from apps.core.models import Province
+    from apps.establishments.models import EstablishmentType
+    for key, model, relation in (("province_ids", Province, "allowed_provinces"), ("establishment_type_ids", EstablishmentType, "allowed_establishment_types")):
+        if key in data:
+            objects = list(model.objects.filter(pk__in=data[key]))
+            if len(objects) != len(set(data[key])):
+                raise ValidationError({key: "Select known values."})
+            getattr(user, relation).set(objects)
+    for key in ("display_name", "position", "is_active", "restrict_checklist_access", "restrict_establishment_access"):
         if key in data:
             setattr(user, key, data[key])
     if "email" in data:
@@ -154,12 +174,13 @@ def update_employee(actor, pk, data):
         user.set_password(data["password"])
     if "group_ids" in data:
         groups = list(
-            Group.objects.filter(pk__in=data["group_ids"], name__startswith="Mandi ")
+            Group.objects.filter(pk__in=data["group_ids"])
         )
         if len(groups) != len(set(data["group_ids"])):
             raise ValidationError(
                 {"group_ids": "Select known Mandi permission groups."}
             )
+        validate_group_assignment(actor, groups)
         user.groups.set(groups)
     if "checklist_ids" in data:
         checklists = list(
@@ -176,3 +197,24 @@ def update_employee(actor, pk, data):
     if "password" in data or not user.is_active:
         Token.objects.filter(user=user).delete()
     return user
+
+
+def validate_group_assignment(actor, groups):
+    if actor.is_superuser:
+        return
+    held = actor.get_all_permissions()
+    for group in groups:
+        for permission in group.permissions.select_related("content_type"):
+            if f"{permission.content_type.app_label}.{permission.codename}" not in held:
+                raise PermissionDenied("You cannot assign permissions you do not have.")
+
+
+def scope_establishments(actor, queryset):
+    # Empty selections deliberately grant no access when restrictions are enabled.
+    if actor.is_superuser or not actor.restrict_establishment_access:
+        return queryset
+    queryset = queryset.filter(province_id__in=actor.allowed_provinces.values("pk"))
+    types = actor.allowed_establishment_types.values("pk")
+    if actor.allowed_establishment_types.exists():
+        queryset = queryset.filter(kind_id__in=types)
+    return queryset

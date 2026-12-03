@@ -1,0 +1,217 @@
+{
+  "common": {
+    "appName": "Mandi",
+    "cancel": "Cancel",
+    "close": "Close",
+    "back": "Back"
+  },
+  "home": {
+    "title": "Welcome to E-AFDA",
+    "description": "The official Afghanistan Food and Drug Authority application for reliable pharmaceutical information and public services.",
+    "services": "Browse authorized medicines and prices, find pharmacies, companies, factories, and wholesalers, and submit complaints directly through the application.",
+    "openSettings": "Open settings"
+  },
+  "onboarding": {
+    "slides": {
+      "welcome": {
+        "title": "Welcome to E-AFDA",
+        "description": "Access reliable pharmaceutical information and AFDA public services from one place."
+      },
+      "medicines": {
+        "title": "Find Authorized Medicines",
+        "description": "Browse the official list of approved medicines and easily access registration details, status, and key medicine information."
+      },
+      "providers": {
+        "title": "Know Medicines & Providers",
+        "description": "Explore medicine prices, pharmacies, pharmaceutical companies, factories, and wholesalers."
+      },
+      "complaints": {
+        "title": "Report & Make a Difference",
+        "description": "Submit complaints about medicines, pharmacies, and pharmaceutical services directly through the application."
+      },
+      "getStarted": {
+        "title": "Everything You Need, In One Place",
+        "description": "Access AFDA pharmaceutical information and public services whenever you need them."
+      }
+    },
+    "actions": {
+      "next": "Next",
+      "back": "Back",
+      "skip": "Skip",
+      "skipHint": "Skips the introduction and opens the application",
+      "getStarted": "Get Started"
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "general": "General",
+    "description": "Language and appearance preferences for the application.",
+    "language": {
+      "title": "Language",
+      "description": "Choose the language used throughout the application.",
+      "selectorTitle": "Select language",
+      "current": "Current language: {{language}}",
+      "selected": "Selected"
+    },
+    "appearance": {
+      "title": "Appearance",
+      "description": "Choose how the application looks. The appearance mode and the color theme are independent.",
+      "current": "{{theme}} · {{mode}}",
+      "mode": {
+        "title": "Appearance mode",
+        "hint": "System follows your device setting and updates as soon as it changes.",
+        "system": "System",
+        "light": "Light",
+        "dark": "Dark"
+      },
+      "palette": {
+        "title": "Color theme",
+        "description": "Every palette ships with a matching light and dark version.",
+        "default": "Default",
+        "ocean": "Ocean",
+        "forest": "Forest",
+        "purple": "Purple",
+        "sunset": "Sunset",
+        "custom": "Custom"
+      },
+      "custom": {
+        "title": "Custom color",
+        "description": "Pick one base color. The complete light and dark palettes are generated from it automatically.",
+        "baseColor": "Base color",
+        "presets": "Suggested colors",
+        "hue": "Hue",
+        "saturation": "Saturation",
+        "brightness": "Brightness",
+        "hexLabel": "Hex color",
+        "hexPlaceholder": "#2563EB",
+        "invalidHex": "Enter a color such as #2563EB or FFF. The last valid color stays applied.",
+        "reset": "Reset"
+      },
+      "preview": {
+        "title": "Preview",
+        "light": "Light",
+        "dark": "Dark",
+        "heading": "Sample heading",
+        "body": "Normal text sits on the screen background.",
+        "muted": "Muted supporting text",
+        "primaryAction": "Primary",
+        "secondaryAction": "Secondary",
+        "inputPlaceholder": "Input field",
+        "surface": "Surface and card layers",
+        "success": "Saved",
+        "warning": "Check this",
+        "destructive": "Delete",
+        "info": "Info"
+      }
+    },
+    "examples": {
+      "title": "Translation examples",
+      "greeting": "Hello, {{name}}!",
+      "itemCount_one": "{{count}} saved item",
+      "itemCount_other": "{{count}} saved items",
+      "nestedLabel": "Email address",
+      "fallbackExample": "This value falls back to English when a locale does not define it."
+    }
+  },
+  "accessibility": {
+    "openLanguageSelector": "Open language selector",
+    "selectLanguage": "Select {{language}}",
+    "selectedLanguage": "{{language}} is selected",
+    "selectBaseColor": "Select the color {{color}}",
+    "openThemeSettings": "Open appearance settings"
+  },
+  "navigation": {
+    "home": "Home",
+    "settings": "Settings",
+    "establishments": "Establishments",
+    "inspections": "Inspections"
+  },
+  "medicines": {
+    "title": "Permitted Medicines",
+    "search": "Search by generic name or ATC code",
+    "clearSearch": "Clear search",
+    "filters": "Filters",
+    "resetFilters": "Reset",
+    "doneFilters": "Done",
+    "removeFilter": "Remove {{value}} filter",
+    "all": "All",
+    "category": "Dispensing category",
+    "shortCategory": "Category",
+    "type": "Medicine type",
+    "shortType": "Type",
+    "categories": {
+      "POM": "Prescription only",
+      "OTC": "Over the counter",
+      "CSL": "CSL",
+      "SPECIAL": "Special"
+    },
+    "types": {
+      "normal": "Normal",
+      "basic": "Basic"
+    },
+    "unnamed": "Name unavailable",
+    "atcCode": "WHO ATC {{code}}",
+    "notAvailable": "Not available",
+    "loadingDosageForms": "Loading dosage forms",
+    "retryDosageForms": "Retry loading dosage forms",
+    "searchDosageForms": "Search dosage forms",
+    "noDosageForms": "No matching dosage forms",
+    "moreDosageForms": "Show more forms",
+    "details": {
+      "dosageForm": "Dosage form",
+      "strength": "Strength",
+      "volume": "Volume"
+    },
+    "loading": "Loading medicines",
+    "errorTitle": "Couldn’t load medicines",
+    "errorDescription": "Check your connection and try again.",
+    "emptyTitle": "No medicines found",
+    "emptyFiltered": "Try a different name, ATC code, or filter.",
+    "emptyDescription": "There are no authorized medicines to display right now.",
+    "clearSearchAndFilters": "Clear search and filters",
+    "retry": "Try again",
+    "loadMore": "Load more medicines"
+  },
+  "complaints": {
+    "title": "Your concerns matter",
+    "description": "A dedicated place for concerns about medicines, pharmacies, and pharmaceutical services."
+  },
+  "mandi": {
+    "appName": "Mandi",
+    "loginDescription": "Sign in to your establishment and inspection workspace.",
+    "email": "Email",
+    "emailPlaceholder": "name@example.org",
+    "password": "Password",
+    "passwordPlaceholder": "Enter your password",
+    "loginFailed": "Unable to sign in. Check your details and connection.",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "searchEstablishments": "Search establishments",
+    "loadFailed": "Could not load this information. Check your connection and try again.",
+    "retry": "Retry",
+    "noEstablishments": "No establishments found.",
+    "locationNotSet": "Location not available",
+    "inspectionCount": "{{count}} inspections",
+    "establishmentResults": "{{count}} establishments",
+    "inspectionsTitle": "Inspection workspace",
+    "inspectionsDescription": "Review checklists available to your account and recent inspection submissions. Complete field forms in ODK Collect.",
+    "checklists": "Available checklists",
+    "ready": "Available in ODK",
+    "notDeployed": "Not deployed",
+    "checklistSummary": "{{code}} · {{count}} submissions",
+    "openOdkCollectHint": "Use ODK Collect to complete this checklist. Submitted inspections appear here after synchronization.",
+    "recentInspections": "Recent inspections",
+    "unknownEstablishment": "Establishment not linked",
+    "noChecklists": "No checklists are available to this account.",
+    "noInspections": "No inspection submissions yet.",
+    "establishmentDetails": "Establishment details",
+    "totalInspections": "Total inspections",
+    "inspectionsThisYear": "This year",
+    "inspectionHistory": "Inspection history",
+    "dateUnavailable": "Date unavailable",
+    "connectionFailed": "Cannot reach Mandi. Check the API address and your connection.",
+    "launchOdkCollect": "Open ODK Collect",
+    "odkCollectUnavailableTitle": "ODK Collect is unavailable",
+    "odkCollectUnavailable": "Install and configure ODK Collect on this device, then try again."
+  }
+}

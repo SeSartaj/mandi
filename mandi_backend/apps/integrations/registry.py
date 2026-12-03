@@ -107,7 +107,7 @@ class SurveyAdapter(RegistryAdapter):
         return params
 
     def list_page(self, kind, page, page_size, filters=None):
-        params = {"page": page, "page_size": page_size}
+        params = {"page": page, "page_size": page_size, "ordering": "created_at"}
         params.update(self._filter_params(filters))
         payload = self.list_applications(self.category(kind), params)
         # Survey has no `next` link; derive it from the total count.

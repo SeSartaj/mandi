@@ -95,6 +95,7 @@ docker exec kobofe-kpi-1 python -c "from pyxform.xls2xform import xls2xform_conv
 
 | Workbook | Builder | Documentation |
 | --- | --- | --- |
+| `simple_importer_checklist.xlsx` | `build_importer_checklist.mjs` | `IMPORTER.md` – importer search and details, two sections of three questions, two optional photos, automatic location/times and Collect audit events |
 | `kabul_pharmacy_checklist.xlsx` | `build_kabul_pharmacy_checklist.py` | `KABUL-PHARMACY.md` – short Kabul pharmacy form in Dari/Pashto/English, one screen per section: automatic location, audit data and inspection duration, five evidence photos, 0/1 scoring of three sections with automatic percentages, samples/quarantine repeat, inspector signatures |
 | `media_test_checklist.xlsx` | `build_media_test_checklist.py` | `MEDIA-TEST.md` – exercises every input type |
 | `establishment_inspection_form.xlsx` | `build_establishment_inspection_form.py` | `INSPECTION-DEMO.md` |

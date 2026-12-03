@@ -15,10 +15,13 @@ from django.conf import settings
 
 from apps.establishments.models import Establishment
 
+from .odk_access_scope import (ENTITY_SCOPE_PROPERTY, GLOBAL_SCOPE_PROPERTY, GLOBAL_SCOPE_VALUE, establishment_scope_key)
 from .odk import request
 from .providers import CollectionError
 
 ENTITY_PROPERTIES = (
+    ENTITY_SCOPE_PROPERTY,
+    GLOBAL_SCOPE_PROPERTY,
     "kind",
     "province",
     "district",
@@ -109,6 +112,8 @@ def establishment_entity(establishment, entity_uuid, licensing=None):
     province = establishment.province.name if establishment.province else ""
     district = establishment.district.name if establishment.district else ""
     data = {
+        ENTITY_SCOPE_PROPERTY: establishment_scope_key(establishment),
+        GLOBAL_SCOPE_PROPERTY: GLOBAL_SCOPE_VALUE,
         "kind": establishment.kind_id or "",
         "province": _value(licensing, "province", province),
         "district": _value(licensing, "district", district),

@@ -279,6 +279,9 @@ def hide_result_notes(content):
     if "survey" not in workbook.sheetnames:
         workbook.close()
         return content
+    if _form_setting(workbook, "mandi_show_scores") in {"yes", "true", "1"}:
+        workbook.close()
+        return content
     survey = workbook["survey"]
     header_row = None
     columns = {}

@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { Filter, Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Filter, Search, SlidersHorizontal } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
 import { PageSection } from "@/components/PageSection";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
-import { AppSelect } from "@/components/public/AppSelect";
+import { Select } from "@/components/ui/custom/Select";
 import AppTable from "@/components/public/AppTable";
 import AppTitle from "@/components/public/AppTitle";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
@@ -25,6 +25,7 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useListParams } from "@/hooks/useListParams";
 import { useSystemCalendar } from "@/hooks/use-system-calendar";
 import { useTablePageSize } from "@/hooks/useTablePageSize";
+import { useLocaleStore } from "@/store/locale";
 import SubmissionComparison from "./SubmissionComparison";
 import {
   api,
@@ -35,12 +36,15 @@ import {
   type Submission,
 } from "@/lib/api";
 
+const SubmissionLocationMap = lazy(() => import("./SubmissionLocationMap"));
+
 const BASE_COLUMNS = [
   "__submitted",
+  "__submitter",
+  "__duration",
   "__establishment",
   "__kind",
   "__checklist",
-  "__form_version",
   "__score",
 ] as const;
 
@@ -63,6 +67,7 @@ function scoreVariant(percent: number | null | undefined) {
 
 export default function SubmissionsPage() {
   const { t } = useTranslation();
+  const selectedLocale = useLocaleStore((state) => state.locale);
   const kinds = useEstablishmentKinds();
   const calendar = useSystemCalendar();
   const { params, update, page, setPage } = useListParams();
@@ -72,17 +77,23 @@ export default function SubmissionsPage() {
   const kind = params.get("establishment_kind") ?? "";
   const establishmentId = params.get("establishment_id") ?? "";
   const checklistId = params.get("checklist_id") ?? "";
+  const submitter = params.get("submitter") ?? "";
+  const ordering = params.get("ordering") ?? "";
   const dateFrom = params.get("date_from") ?? "";
   const dateTo = params.get("date_to") ?? "";
   const datesValid = validDateRange(dateFrom, dateTo);
   const [visible, setVisible] = useState<string[]>([...BASE_COLUMNS]);
   const [answerFilters, setAnswerFilters] = useState<Record<string, string>>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(Boolean(
+    establishmentId || checklistId || submitter || dateFrom || dateTo ||
+    Array.from(params.keys()).some((key) => key.startsWith("answer.")),
+  ));
   const initializedFor = useRef<string | null>(null);
 
   const establishments = useQuery({
     queryKey: ["submission-establishment-choices", kind, checklistId],
-    enabled: Boolean(kind || checklistId),
+    enabled: advanced,
     queryFn: async () =>
       (
         await api.get<{ name: string; label: string }[]>("/integrations/establishment-choices/", {
@@ -91,6 +102,10 @@ export default function SubmissionsPage() {
       ).data,
   });
   const checklists = useApiQuery<Checklist[]>(["checklists"], "/checklists/");
+  const submitters = useApiQuery<{ submitters: { id: string; name: string }[] }>(
+    ["submission-users"],
+    "/submissions/users/",
+  );
   const questions = useApiQuery<ChecklistQuestion[]>(
     ["checklist-questions", checklistId],
     `/checklists/${checklistId}/questions/`,
@@ -98,6 +113,15 @@ export default function SubmissionsPage() {
     { enabled: Boolean(checklistId) },
   );
   const questionList = useMemo(() => questions.data ?? [], [questions.data]);
+  const language = (selectedLocale || "ps")
+    .split(/[-_]/)[0]
+    .toLowerCase();
+  const localizedText = (translations: Record<string, string> | undefined, fallback: string) =>
+    translations?.[language] || translations?.ps || fallback;
+  const questionLabel = (question: ChecklistQuestion) =>
+    localizedText(question.label_translations, question.label || question.name);
+  const questionGroup = (question: ChecklistQuestion) =>
+    localizedText(question.group_translations, question.group);
   const questionKeys = useMemo(
     () => questionList.map((question) => questionKey(question.name)),
     [questionList],
@@ -124,11 +148,26 @@ export default function SubmissionsPage() {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) {
           next = parsed.filter((key): key is string => typeof key === "string" && allowed.has(key));
+          const durationMigrationKey = `${storageKey}-duration-added`;
+          if (!localStorage.getItem(durationMigrationKey) && !next.includes("__duration")) {
+            const oldIndex = parsed.findIndex((key) => key === "__started" || key === "__finished");
+            const position = oldIndex < 0
+              ? Math.max(0, next.indexOf("__submitter") + 1)
+              : parsed.slice(0, oldIndex).filter((key) => typeof key === "string" && allowed.has(key)).length;
+            next.splice(position, 0, "__duration");
+          }
+          localStorage.setItem(durationMigrationKey, "1");
         }
       } catch {
         next = null;
       }
     }
+    const migrationKey = `${storageKey}-submitter-added`;
+    if (next && !localStorage.getItem(migrationKey) && !next.includes("__submitter")) {
+      const submittedIndex = next.indexOf("__submitted");
+      next.splice(submittedIndex < 0 ? 0 : submittedIndex + 1, 0, "__submitter");
+    }
+    localStorage.setItem(migrationKey, "1");
     setVisible(next && next.length ? next : [...BASE_COLUMNS, ...questionKeys]);
   }, [checklistId, questionKeys, questions.isPending, storageKey]);
 
@@ -153,32 +192,36 @@ export default function SubmissionsPage() {
       establishment_kind: kind,
       establishment_id: establishmentId,
       checklist_id: checklistId,
+      submitter,
+      ordering,
       date_from: dateFrom,
       date_to: datesValid ? dateTo : "",
       ...answerParams,
       page,
       page_size: pageSize,
     },
-    { enabled: datesValid },
+    { enabled: datesValid, keepPreviousData: true },
   );
 
   const rows = submissions.data?.results ?? [];
   const count = submissions.data?.count ?? 0;
   const activeAnswerFilters = Object.keys(answerParams).length;
+  const advancedCount = [establishmentId, checklistId, submitter, dateFrom, dateTo].filter(Boolean).length + activeAnswerFilters;
   const filtersActive = Boolean(
-    search || kind || establishmentId || checklistId || dateFrom || dateTo || activeAnswerFilters,
+    search || kind || establishmentId || checklistId || submitter || dateFrom || dateTo || activeAnswerFilters,
   );
 
   const columnOptions = [
     { key: "__submitted", label: t("Submitted") },
+    { key: "__submitter", label: t("Submitted by") },
+    { key: "__duration", label: t("Elapsed time") },
     { key: "__establishment", label: t("Establishment") },
     { key: "__kind", label: t("Type") },
     { key: "__checklist", label: t("Checklist") },
-    { key: "__form_version", label: t("Form version") },
     { key: "__score", label: t("Score") },
     ...questionList.map((question) => ({
       key: questionKey(question.name),
-      label: question.label || question.name,
+      label: questionLabel(question),
     })),
   ];
   const defaultColumns = [...BASE_COLUMNS, ...questionKeys];
@@ -201,17 +244,68 @@ export default function SubmissionsPage() {
     update(values);
   };
 
-  const questionValue = (submission: Submission, name: string) =>
-    submission.answers?.find((answer) => answer.name === name)?.display ?? "—";
+  const questionValue = (submission: Submission, name: string) => {
+    const answer = submission.answers?.find((item) => item.name === name);
+    if (!answer) return "—";
+    const question = questionList.find((item) => item.name === name);
+    const type = (question?.type || answer.type || "").toLowerCase();
+    if (type === "location" || type.endsWith("geopoint")) {
+      return (
+        <Suspense
+          fallback={
+            <span
+              aria-label={t("Loading map…")}
+              className="block h-40 w-64 max-w-full rounded border bg-muted"
+            />
+          }
+        >
+          <SubmissionLocationMap
+            title={question ? questionLabel(question) : answer.label || answer.name}
+            value={answer.value}
+            fallback={answer.display}
+            accuracyMeters={answer.accuracy}
+          />
+        </Suspense>
+      );
+    }
+    if (!question) return answer.display || "—";
+    if (question.choices.length && (typeof answer.value === "string" || Array.isArray(answer.value))) {
+      const values = Array.isArray(answer.value)
+        ? answer.value
+        : answer.value.split(/\s+/).filter(Boolean);
+      return values
+        .map((value) => {
+          const choice = question.choices.find((item) => item.value === String(value));
+          return choice
+            ? localizedText(choice.translations, choice.label)
+            : String(value);
+        })
+        .join(", ");
+    }
+    return answer.display || "—";
+  };
 
   const baseCell = (key: BaseColumn, submission: Submission) => {
     switch (key) {
+      case "__duration": {
+        const seconds = submission.entry?.duration_seconds;
+        return seconds == null ? "—" : (
+          <span title={t("Includes time outside the form")}>
+            {t("{{minutes}} min {{seconds}} sec", {
+              minutes: Math.floor(seconds / 60),
+              seconds: Math.floor(seconds % 60),
+            })}
+          </span>
+        );
+      }
       case "__submitted":
         return (
           <Link className="entity-link" to={`/submissions/${submission.id}`}>
             <SystemDateTime value={submission.submitted_at} includeTime />
           </Link>
         );
+      case "__submitter":
+        return submission.submitted_by || "—";
       case "__establishment":
         return submission.establishment_id ? (
           <Link className="entity-link" to={`/establishments/${submission.establishment_id}`}>
@@ -224,12 +318,6 @@ export default function SubmissionsPage() {
         return submission.establishment_kind ? t(choiceLabel(submission.establishment_kind)) : "—";
       case "__checklist":
         return submission.checklist_name ?? "—";
-      case "__form_version":
-        return submission.form_version ? (
-          <code>{submission.form_version}</code>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        );
       case "__score":
         return submission.scores?.percent === null || submission.scores?.percent === undefined ? (
           <span className="text-muted-foreground">{t("No score")}</span>
@@ -272,77 +360,244 @@ export default function SubmissionsPage() {
 
       <PageSection>
         <div className="space-y-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="relative min-w-0 flex-1 basis-60">
-              <Search className="text-muted-foreground absolute start-3 top-1/2 size-4 -translate-y-1/2" />
-              <Input
-                className="ps-9"
-                value={search}
-                onChange={(event) => update({ search: event.target.value }, true, true)}
-                aria-label={t("Search submissions")}
-                placeholder={t("Search by establishment or submission id")}
+          <div className="space-y-4 rounded-lg border p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative min-w-0 flex-1 basis-60">
+                <Search className="text-muted-foreground absolute start-3 top-1/2 size-4 -translate-y-1/2" />
+                <Input
+                  className="ps-9"
+                  value={search}
+                  onChange={(event) => update({ search: event.target.value }, true, true)}
+                  aria-label={t("Search submissions")}
+                  placeholder={t("Search by establishment or submission id")}
+                />
+              </div>
+              <Select
+                placeholder={t("Establishment type")}
+                value={kind || "__all__"}
+                onChange={(value) => {
+                  update({
+                    establishment_kind: value === "__all__" ? "" : String(value),
+                    establishment_id: "",
+                  });
+                }}
+                options={[
+                  { value: "__all__", label: t("All types") },
+                  ...kinds.map((value) => ({ value, label: t(choiceLabel(value)) })),
+                ]}
               />
+              <Button
+                variant="outline"
+                aria-expanded={advanced}
+                aria-controls="submission-advanced-filters"
+                onClick={() => setAdvanced((value) => !value)}
+              >
+                <SlidersHorizontal />
+                {t("Advanced filters")}
+                <span
+                  className={
+                    advancedCount ? "inline-block min-w-5" : "invisible inline-block min-w-5"
+                  }
+                >
+                  ({advancedCount})
+                </span>
+                <ChevronDown
+                  className={
+                    advanced
+                      ? "size-4 rotate-180 transition-transform"
+                      : "size-4 transition-transform"
+                  }
+                />
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={!filtersActive}
+                onClick={() => {
+                  const next: Record<string, string> = {
+                    search: "",
+                    establishment_kind: "",
+                    establishment_id: "",
+                    checklist_id: "",
+                    submitter: "",
+                    date_from: "",
+                    date_to: "",
+                  };
+                  for (const key of Object.keys(answerParams)) next[key] = "";
+                  setAnswerFilters({});
+                  update(next);
+                }}
+              >
+                {t("Clear filters")}
+              </Button>
             </div>
-            <AppSelect
-              label={t("Establishment type")}
-              value={kind || "__all__"}
-              onChange={(value) => {
-                update({
-                  establishment_kind: value === "__all__" ? "" : String(value),
-                  establishment_id: "",
-                });
-              }}
-              options={[
-                { value: "__all__", label: t("All types") },
-                ...kinds.map((value) => ({ value, label: t(choiceLabel(value)) })),
-              ]}
-            />
-            <AppSelect
-              label={t("Establishment")}
-              value={establishmentId || "__all__"}
-              onChange={(value) => {
-                update({ establishment_id: value === "__all__" ? "" : String(value) });
-              }}
-              options={[
-                {
-                  value: "__all__",
-                  label: kind || checklistId ? t("All establishments") : t("Select a type first"),
-                },
-                ...(establishments.data ?? []).map((item) => ({
-                  value: item.name,
-                  label: item.label,
-                })),
-              ]}
-            />
-            <AppSelect
-              label={t("Checklist")}
-              value={checklistId || "__all__"}
-              onChange={(value) => {
-                const next: Record<string, string> = {
-                  checklist_id: value === "__all__" ? "" : String(value),
-                  establishment_id: "",
-                };
-                for (const key of Object.keys(answerParams)) next[key] = "";
-                update(next);
-              }}
-              options={[
-                { value: "__all__", label: t("All checklists") },
-                ...(checklists.data ?? []).map((item) => ({
-                  value: String(item.id),
-                  label: item.name,
-                })),
-              ]}
-            />
-            <Button
-              variant="outline"
-              aria-expanded={filtersOpen}
-              onClick={() => setFiltersOpen((value) => !value)}
-              disabled={!questionList.length}
-            >
-              <SlidersHorizontal />
-              {t("Column filters")}
-              {activeAnswerFilters ? ` (${activeAnswerFilters})` : null}
-            </Button>
+
+            {advanced && (
+              <div id="submission-advanced-filters" className="space-y-4">
+                <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="submission-establishment"
+                      className="text-muted-foreground block text-xs font-medium"
+                    >
+                      {t("Establishment")}
+                    </label>
+                    <Select
+                      id="submission-establishment"
+                      label={t("Establishment")}
+                      className="w-full"
+                      value={establishmentId}
+                      busy={establishments.isFetching}
+                      onChange={(value) => update({ establishment_id: String(value) })}
+                      options={[
+                        { value: "", label: t("All establishments") },
+                        ...(establishments.data ?? []).map((item) => ({
+                          value: item.name,
+                          label: item.label,
+                        })),
+                      ]}
+                    />
+                    {establishments.error && (
+                      <button
+                        type="button"
+                        className="text-destructive text-xs underline"
+                        onClick={() => establishments.refetch()}
+                      >
+                        {t("Could not load establishments. Retry")}
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="text-muted-foreground block text-xs font-medium">
+                      {t("Checklist")}
+                    </span>
+                    <Select
+                      placeholder={t("Checklist")}
+                      className="w-full"
+                      value={checklistId || "__all__"}
+                      onChange={(value) => {
+                        const next: Record<string, string> = {
+                          checklist_id: value === "__all__" ? "" : String(value),
+                          establishment_id: "",
+                        };
+                        for (const key of Object.keys(answerParams)) next[key] = "";
+                        update(next);
+                      }}
+                      options={[
+                        { value: "__all__", label: t("All checklists") },
+                        ...(checklists.data ?? []).map((item) => ({
+                          value: String(item.id),
+                          label: item.name,
+                        })),
+                      ]}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="text-muted-foreground block text-xs font-medium">
+                      {t("Submitted by")}
+                    </span>
+                    <Select
+                      placeholder={t("Submitted by")}
+                      className="w-full"
+                      value={submitter || "__all__"}
+                      onChange={(value) =>
+                        update({ submitter: value === "__all__" ? "" : String(value) })
+                      }
+                      options={[
+                        { value: "__all__", label: t("All submitters") },
+                        ...(submitters.data?.submitters ?? []).map((item) => ({
+                          value: item.id,
+                          label: item.name,
+                        })),
+                      ]}
+                    />
+                    {submitters.error && (
+                      <button
+                        type="button"
+                        className="text-destructive text-xs underline"
+                        onClick={() => submitters.refetch()}
+                      >
+                        {t("Could not load submitters. Retry")}
+                      </button>
+                    )}
+                  </div>
+                  <SimpleDatePicker
+                    label={t("From date")}
+                    value={dateFrom}
+                    initialCalendar={calendar}
+                    saveInCalendar="miladi"
+                    onChange={(value) => update({ date_from: value })}
+                    containerClassName="w-full"
+                  />
+                  <SimpleDatePicker
+                    label={t("To date")}
+                    value={dateTo}
+                    initialCalendar={calendar}
+                    saveInCalendar="miladi"
+                    onChange={(value) => update({ date_to: value })}
+                    error={datesValid ? undefined : t("End date must be on or after start date.")}
+                    containerClassName="w-full"
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  aria-expanded={filtersOpen}
+                  aria-controls="submission-column-filters"
+                  onClick={() => setFiltersOpen((value) => !value)}
+                  disabled={!questionList.length}
+                >
+                  <SlidersHorizontal /> {t("Column filters")}{" "}
+                  {activeAnswerFilters ? ` (${activeAnswerFilters})` : null}
+                </Button>
+                {filtersOpen && questionList.length ? (
+                  <div id="submission-column-filters" className="space-y-3 border-t pt-4">
+                    <p className="text-muted-foreground text-sm">
+                      {t("Filter submissions by the answers in each column.")}
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {questionList.map((question) => (
+                        <div key={question.name} className="space-y-1.5">
+                          <label
+                            className="block text-xs font-medium"
+                            htmlFor={`answer-filter-${question.name}`}
+                          >
+                            {questionLabel(question)}
+                            {question.group ? (
+                              <span className="text-muted-foreground"> · {questionGroup(question)}</span>
+                            ) : null}
+                          </label>
+                          <Input
+                            id={`answer-filter-${question.name}`}
+                            value={answerFilters[question.name] ?? ""}
+                            onChange={(event) =>
+                              setAnswerFilters((previous) => ({
+                                ...previous,
+                                [question.name]: event.target.value,
+                              }))
+                            }
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") applyAnswerFilters();
+                            }}
+                            placeholder={t("Filter by answer")}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" onClick={applyAnswerFilters}>
+                        <Filter />
+                        {t("Apply column filters")}
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={clearAnswerFilters}>
+                        {t("Clear column filters")}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end">
             <DataTableColumnSettings
               columns={columnOptions}
               visibleColumns={visible}
@@ -357,91 +612,7 @@ export default function SubmissionsPage() {
               }}
               idPrefix="submission-column"
             />
-            <SimpleDatePicker
-              label={t("From date")}
-              value={dateFrom}
-              initialCalendar={calendar}
-              saveInCalendar="miladi"
-              onChange={(value) => update({ date_from: value })}
-              containerClassName="w-full sm:w-44"
-            />
-            <SimpleDatePicker
-              label={t("To date")}
-              value={dateTo}
-              initialCalendar={calendar}
-              saveInCalendar="miladi"
-              onChange={(value) => update({ date_to: value })}
-              error={datesValid ? undefined : t("End date must be on or after start date.")}
-              containerClassName="w-full sm:w-44"
-            />
-            {filtersActive ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  const next: Record<string, string> = {
-                    search: "",
-                    establishment_kind: "",
-                    establishment_id: "",
-                    checklist_id: "",
-                    date_from: "",
-                    date_to: "",
-                  };
-                  for (const key of Object.keys(answerParams)) next[key] = "";
-                  setAnswerFilters({});
-                  update(next);
-                }}
-              >
-                {t("Clear filters")}
-              </Button>
-            ) : null}
           </div>
-
-          {filtersOpen && questionList.length ? (
-            <div className="bg-muted/20 space-y-3 rounded-lg border p-4">
-              <p className="text-muted-foreground text-sm">
-                {t("Filter submissions by the answers in each column.")}
-              </p>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {questionList.map((question) => (
-                  <div key={question.name} className="space-y-1.5">
-                    <label
-                      className="block text-xs font-medium"
-                      htmlFor={`answer-filter-${question.name}`}
-                    >
-                      {question.label || question.name}
-                      {question.group ? (
-                        <span className="text-muted-foreground"> · {question.group}</span>
-                      ) : null}
-                    </label>
-                    <Input
-                      id={`answer-filter-${question.name}`}
-                      value={answerFilters[question.name] ?? ""}
-                      onChange={(event) =>
-                        setAnswerFilters((previous) => ({
-                          ...previous,
-                          [question.name]: event.target.value,
-                        }))
-                      }
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") applyAnswerFilters();
-                      }}
-                      placeholder={t("Filter by answer")}
-                    />
-                  </div>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={applyAnswerFilters}>
-                  <Filter />
-                  {t("Apply column filters")}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={clearAnswerFilters}>
-                  {t("Clear column filters")}
-                </Button>
-              </div>
-            </div>
-          ) : null}
 
           {!datesValid ? (
             <div role="alert" className="error-box">
@@ -471,11 +642,55 @@ export default function SubmissionsPage() {
             >
               <TableHeader>
                 <TableRow>
-                  {columns.map((key) => (
-                    <TableHead key={key} className="whitespace-nowrap">
-                      {columnOptions.find((option) => option.key === key)?.label ?? key}
-                    </TableHead>
-                  ))}
+                  {columns.map((key) => {
+                    const sortField =
+                      key === "__duration" ? "duration" : key === "__score" ? "score" : null;
+                    const active =
+                      sortField && (ordering === sortField || ordering === `-${sortField}`);
+                    const descending = active && ordering.startsWith("-");
+                    const SortIcon = active ? (descending ? ArrowDown : ArrowUp) : ArrowUpDown;
+                    const label = columnOptions.find((option) => option.key === key)?.label ?? key;
+                    return (
+                      <TableHead
+                        key={key}
+                        className="whitespace-nowrap"
+                        aria-sort={
+                          sortField
+                            ? active
+                              ? descending
+                                ? "descending"
+                                : "ascending"
+                              : "none"
+                            : undefined
+                        }
+                      >
+                        {sortField ? (
+                          <button
+                            type="button"
+                            className="focus-visible:ring-ring flex items-center gap-1 rounded-sm py-2 text-start focus-visible:ring-2 focus-visible:outline-none"
+                            onClick={() =>
+                              update({
+                                ordering: active && !descending ? `-${sortField}` : sortField,
+                              })
+                            }
+                            title={
+                              sortField === "duration"
+                                ? t("Includes time outside the form")
+                                : undefined
+                            }
+                          >
+                            {label}
+                            <SortIcon
+                              className={active ? "size-3" : "size-3 opacity-40"}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        ) : (
+                          label
+                        )}
+                      </TableHead>
+                    );
+                  })}
                 </TableRow>
               </TableHeader>
               <TableBody>

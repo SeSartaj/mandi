@@ -1,16 +1,19 @@
+import math
+
 from apps.accounts.services import require, scope_checklists
 from apps.integrations import collection, odk
 from apps.integrations.models import CollectorGrant
 from apps.integrations.providers import CollectionError, provider
-from apps.integrations.submissions import extract_scores, submission_answers
+from apps.integrations.submissions import extract_scores, point_accuracies, submission_answers
 from apps.integrations.submissions import flatten_answers as flatten
+from apps.integrations.submission_activity import entry_metadata, submission_activity
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .common import paginated, validated
+from .common import MandiPagination, paginated, validated
 from .serializers import SubmissionFilters
 
 
@@ -59,6 +62,12 @@ class CollectionProjects(APIView):
 class CollectionSubmissionSerializer(serializers.Serializer):
     def to_representation(self, obj):
         checklist = obj.deployment.checklist
+        system = obj.data.get("__system") or {}
+        system = system if isinstance(system, dict) else {}
+        submitter_id = system.get("submitterId")
+        if submitter_id is None:
+            submitter_id = obj.data.get("_submitted_by")
+        submitter_name = system.get("submitterName") or (str(submitter_id) if submitter_id is not None else None)
         data = flatten(obj.data)
         from apps.integrations.submissions import submission_attachments
 
@@ -69,7 +78,11 @@ class CollectionSubmissionSerializer(serializers.Serializer):
             )
         display_data = {**data, "_attachments": obj.data.get("_attachments", [])}
         answers = submission_answers(display_data, obj.deployment.schema)
+        accuracies = point_accuracies(obj.data)
         for answer in answers:
+            accuracy = accuracies.get(answer["name"])
+            if accuracy is not None:
+                answer["accuracy"] = accuracy
             for media in answer.get("media", []):
                 media["url"] = (
                     f"/collection-submissions/{obj.pk}/attachments/{media['index']}/"
@@ -81,6 +94,7 @@ class CollectionSubmissionSerializer(serializers.Serializer):
             "provider": obj.deployment.provider,
             "checklist_id": checklist.pk,
             "checklist_name": checklist.name,
+            "submitted_by": submitter_name,
             "form_version": obj.form_version,
             "establishment_id": str(obj.establishment_id) if obj.establishment_id else None,
             "establishment_name": (
@@ -92,6 +106,7 @@ class CollectionSubmissionSerializer(serializers.Serializer):
                 or (obj.establishment.kind_id if obj.establishment else None)
             ),
             "submitted_at": obj.submitted_at,
+            "entry": entry_metadata(obj.data),
             "scores": extract_scores(data),
             "answers": answers,
             "attachments": attachments,
@@ -151,8 +166,54 @@ class CollectionSubmissions(APIView):
             filters.get("date_from"),
             filters.get("date_to"),
             answer_filters=answer_filters,
+            submitter=filters.get("submitter"),
         )
+        ordering = filters.get("ordering")
+        if ordering:
+            scored = []
+            missing = []
+            for submission_id, data in qs.values_list("pk", "data").iterator():
+                value = (
+                    entry_metadata(data)["duration_seconds"]
+                    if ordering.lstrip("-") == "duration"
+                    else extract_scores(flatten(data))["percent"]
+                )
+                if value is None or not math.isfinite(value):
+                    missing.append(submission_id)
+                else:
+                    scored.append((submission_id, value))
+            scored.sort(key=lambda item: item[1], reverse=ordering.startswith("-"))
+            ordered_ids = [item[0] for item in scored] + missing
+            paginator = MandiPagination()
+            page_ids = paginator.paginate_queryset(ordered_ids, request)
+            objects = qs.filter(pk__in=page_ids).in_bulk()
+            return paginator.get_paginated_response(
+                CollectionSubmissionSerializer([objects[pk] for pk in page_ids if pk in objects], many=True).data
+            )
         return paginated(request, qs, CollectionSubmissionSerializer)
+
+
+class SubmissionUsers(APIView):
+    def get(self, request):
+        from django.db.models.fields.json import KeyTextTransform, KeyTransform
+
+        identities = collection.submissions(request.user).order_by().annotate(
+            odk_id=KeyTextTransform("submitterId", KeyTransform("__system", "data")),
+            odk_name=KeyTextTransform("submitterName", KeyTransform("__system", "data")),
+            legacy_id=KeyTextTransform("_submitted_by", "data"),
+        ).values_list("deployment__provider", "deployment__project_id", "odk_id", "odk_name", "legacy_id").distinct()
+        submitters = {}
+        for provider_name, project_id, odk_id, name, legacy_id in identities:
+            remote_id = odk_id if odk_id is not None else legacy_id
+            if provider_name and project_id and remote_id:
+                key = f"{provider_name}:{project_id}:{remote_id}"
+                submitters[key] = name or submitters.get(key) or remote_id
+        return Response({
+            "submitters": [
+                {"id": key, "name": name}
+                for key, name in sorted(submitters.items(), key=lambda item: (item[1].casefold(), item[0]))
+            ],
+        })
 
 
 class ChecklistQuestions(APIView):
@@ -180,6 +241,12 @@ class CollectionSubmissionDetail(APIView):
                 get_object_or_404(collection.submissions(request.user), pk=pk)
             ).data
         )
+
+
+class CollectionSubmissionActivity(APIView):
+    def get(self, request, pk):
+        submission = get_object_or_404(collection.submissions(request.user), pk=pk)
+        return Response(submission_activity(submission))
 
 
 class CollectorAccess(APIView):

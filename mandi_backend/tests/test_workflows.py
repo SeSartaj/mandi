@@ -234,7 +234,7 @@ class WorkflowTests(TestCase):
             {
                 "name": "Third",
                 "kind": "pharmacy",
-                "province": "Herat",
+                "province": "Hirat",
                 "district": "Injil",
             },
         )
@@ -245,7 +245,7 @@ class WorkflowTests(TestCase):
             self.assertEqual(response.data["count"], 2)
         district = other.district_id
         response = self.client.get(
-            "/api/v1/establishments/", {"province": "Herat", "district": str(district)}
+            "/api/v1/establishments/", {"province": "Hirat", "district": str(district)}
         )
         self.assertEqual([row["name"] for row in response.data["results"]], ["Third"])
         response = self.client.get(

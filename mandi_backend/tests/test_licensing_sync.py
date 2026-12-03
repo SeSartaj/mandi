@@ -17,8 +17,14 @@ class LicensingSyncTests(TestCase):
         EstablishmentType.objects.exclude(pk="pharmacy").update(is_active=False)
         self.adapter = Mock()
         self.adapter.list_page.return_value = {"results": [{"application_id": "P-1", "name": "Pharmacy"}], "next": None}
-        self.record = {"id": "pharmacy:P-1", "name": "Pharmacy", "details": {"name": "Pharmacy", "province": "Kabul", "status": "completed", "district": "District"}, "is_demo": False}
+        self.record = {"id": "pharmacy:P-1", "name": "Pharmacy", "details": {"name": "Pharmacy", "province": "Kabul", "status": "completed", "district": ""}, "is_demo": False}
         self.adapter.identity.side_effect = lambda kind, external_id: deepcopy(self.record)
+        from apps.core.models import Province
+        from apps.integrations.locations import resolve_locations
+        from apps.integrations.models import ProvinceMapping
+        for external_name, canonical_name in [("Kabul", "Kabul"), ("Herat", "Hirat")]:
+            resolve_locations("licensing", {"province": external_name})
+            ProvinceMapping.objects.filter(source_id="licensing", external_name=external_name).update(province=Province.objects.get(name=canonical_name))
         self.patcher = patch.dict(ADAPTERS, {"licensing": self.adapter})
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
@@ -33,7 +39,7 @@ class LicensingSyncTests(TestCase):
         self.assertEqual(sync_batch(self.actor)["updated"], 1)
         obj.refresh_from_db()
         self.assertEqual(obj.name, "Updated pharmacy")
-        self.assertEqual(obj.province.name, "Herat")
+        self.assertEqual(obj.province.name, "Hirat")
         self.assertEqual(Establishment.objects.count(), 1)
         self.assertEqual(sync_batch(self.actor)["unchanged"], 1)
 

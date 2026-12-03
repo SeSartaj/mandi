@@ -28,6 +28,7 @@ class DeploymentScriptTests(SimpleTestCase):
             "docker": """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$COMMAND_LOG"
 if [[ "$*" == *"--wait-timeout 240"* && "${FAIL_CANDIDATE:-}" == 1 ]]; then exit 1; fi
+if [[ "$*" == *"configure_odk_access"* && "${FAIL_ACCESS_SETUP:-}" == 1 ]]; then exit 1; fi
 if [[ "$*" == *" cp proxy:"* ]]; then
   printf 'test-public-ca' > "${@: -1}"
 fi
@@ -100,6 +101,33 @@ exit 0
         log = self.log.read_text()
         self.assertNotIn("down -v", log)
         self.assertLess(log.index("build --pull"), log.index("up -d --wait"))
+        self.assertLess(
+            log.rindex("configure_odk_access"),
+            log.rindex(
+                "up -d --no-deps --wait --wait-timeout 240 backend-green web-green"
+            )
+        )
+
+    def test_first_install_configures_access_before_starting_the_backend(self):
+        self.run_script("deploy.sh")
+        log = self.log.read_text()
+        self.assertLess(
+            log.index("configure_odk_access"),
+            log.rindex("up -d --wait --wait-timeout 900"),
+        )
+
+    def test_access_setup_failure_does_not_change_live_route(self):
+        self.run_script("deploy.sh")
+        active = (self.root / "deploy/runtime/active").read_text()
+        route = (self.root / "deploy/runtime/routes/mandi.caddy").read_text()
+        result = self.run_script(
+            "deploy.sh", check=False, extra_env={"FAIL_ACCESS_SETUP": "1"}
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.root / "deploy/runtime/active").read_text(), active)
+        self.assertEqual(
+            (self.root / "deploy/runtime/routes/mandi.caddy").read_text(), route
+        )
 
     def test_failed_candidate_does_not_change_live_route(self):
         self.run_script("deploy.sh")

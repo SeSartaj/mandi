@@ -9,13 +9,7 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@/components/ui/pagination";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select } from "@/components/ui/custom/Select";
 import { useTranslations } from "@/i18n/useTranslations";
 import { TABLE_PAGE_SIZE_OPTIONS } from "@/hooks/useTablePageSize";
 
@@ -58,18 +52,16 @@ export function DataTablePagination({
     <div className={`flex flex-wrap items-center justify-between gap-3 ${className ?? ""}`}>
       <div className="flex flex-wrap items-center gap-3">
         {summary && <div className={summaryClassName}>{summary}</div>}
-        <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
-          <SelectTrigger className="w-32" aria-label={t("rows_per_page")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {TABLE_PAGE_SIZE_OPTIONS.map((size) => (
-              <SelectItem key={size} value={String(size)}>
-                {size} {t("rows")}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Select
+          className="w-32"
+          label={t("rows_per_page")}
+          value={pageSize}
+          onChange={(value) => onPageSizeChange(Number(value))}
+          options={TABLE_PAGE_SIZE_OPTIONS.map((size) => ({
+            value: size,
+            label: `${size} ${t("rows")}`,
+          }))}
+        />
       </div>
       {totalPages > 1 && (
         <Pagination className="mx-0 w-auto sm:ms-auto sm:justify-end">

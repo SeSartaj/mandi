@@ -1,0 +1,216 @@
+{
+  "common": {
+    "appName": "ماندي",
+    "cancel": "لغوه",
+    "close": "تړل",
+    "back": "شاته"
+  },
+  "home": {
+    "title": "ای‌افډا ته ښه راغلاست",
+    "description": "د افغانستان د خوراک او درملو ادارې رسمي اپلېکېشن د باوري درملي معلوماتو او عامه خدمتونو لپاره.",
+    "services": "ثبت شوې درمل او بیې وګورئ، درملتونونه، شرکتونه، فابریکې او عمده پلورونکي ومومئ او خپلې شکایتونه مستقیم د اپلېکېشن له لارې ثبت کړئ.",
+    "openSettings": "تنظیمات پرانیستل"
+  },
+  "onboarding": {
+    "slides": {
+      "welcome": {
+        "title": "ای‌افډا ته ښه راغلاست",
+        "description": "باوري درملي معلومات او د ای‌افډا عامه خدمتونه له یو ځای څخه ترلاسه کړئ."
+      },
+      "medicines": {
+        "title": "ثبت شوې درمل ومومئ",
+        "description": "د تایید شویو درملو رسمي لیست وګورئ او په اسانۍ د ثبت، حالت او مهم درملي معلوماتو ته لاسرسی ولرئ."
+      },
+      "providers": {
+        "title": "درمل او خدمت وړاندې کوونکي وپېژنئ",
+        "description": "د درملو بیې، درملتونونه، درملي شرکتونه، فابریکې او عمده پلورونکي وپلټئ."
+      },
+      "complaints": {
+        "title": "راپور ورکړئ او بدلون راولئ",
+        "description": "خپلې شکایتونه د درملو، درملتونونو او درملي خدمتونو په اړه مستقیم د اپلېکېشن له لارې ثبت کړئ."
+      },
+      "getStarted": {
+        "title": "هر څه چې اړتیا لرئ، په یو ځای کې",
+        "description": "کله چې اړتیا ولرئ، د ای‌افډا درملي معلوماتو او عامه خدمتونو ته لاسرسی ولرئ."
+      }
+    },
+    "actions": {
+      "next": "بل",
+      "back": "شاته",
+      "skip": "تېرول",
+      "skipHint": "پېژندنه تېروي او اپلېکېشن پرانیزي",
+      "getStarted": "پیل کړئ"
+    }
+  },
+  "settings": {
+    "title": "تنظیمات",
+    "general": "عمومي",
+    "description": "د اپلېکېشن د ژبې او بڼې تنظیمات.",
+    "language": {
+      "title": "ژبه",
+      "description": "هغه ژبه وټاکئ چې په ټول اپلېکېشن کې کارول کېږي.",
+      "selectorTitle": "ژبه وټاکئ",
+      "current": "اوسنۍ ژبه: {{language}}",
+      "selected": "ټاکل شوې"
+    },
+    "appearance": {
+      "title": "بڼه",
+      "description": "وټاکئ چې اپلېکېشن څنګه ښکاري. د بڼې حالت او رنګي بڼه یو له بل څخه خپلواک دي.",
+      "current": "{{theme}} · {{mode}}",
+      "mode": {
+        "title": "د بڼې حالت",
+        "hint": "د سیسټم حالت ستاسو د وسیلې تنظیماتو پیروي کوي او سمدستي تازه کېږي.",
+        "system": "سیسټم",
+        "light": "روښانه",
+        "dark": "تیاره"
+      },
+      "palette": {
+        "title": "رنګي بڼه",
+        "description": "هره رنګي بڼه خپله سمه روښانه او تیاره بڼه لري.",
+        "default": "اصلي",
+        "ocean": "سمندر",
+        "forest": "ځنګل",
+        "purple": "بانجاني",
+        "sunset": "لمر پرېواته",
+        "custom": "دودیز"
+      },
+      "custom": {
+        "title": "دودیز رنګ",
+        "description": "یوازې یو بنسټیز رنګ وټاکئ. بشپړه روښانه او تیاره رنګي بڼه پخپله له همدې څخه جوړېږي.",
+        "baseColor": "بنسټیز رنګ",
+        "presets": "وړاندیز شوي رنګونه",
+        "hue": "د رنګ درجه",
+        "saturation": "د رنګ ډکوالی",
+        "brightness": "روښانتیا",
+        "hexLabel": "د هېکس رنګ کوډ",
+        "hexPlaceholder": "#2563EB",
+        "invalidHex": "داسې رنګ ولیکئ لکه #2563EB یا FFF. وروستی سم رنګ فعال پاتې کېږي.",
+        "reset": "بیا تنظیم"
+      },
+      "preview": {
+        "title": "مخکتنه",
+        "light": "روښانه",
+        "dark": "تیاره",
+        "heading": "نمونه سرلیک",
+        "body": "عادي متن د پاڼې پر شالید ښکاري.",
+        "muted": "کمرنګ ملاتړی متن",
+        "primaryAction": "اصلي",
+        "secondaryAction": "دویمه",
+        "inputPlaceholder": "د ننوتلو ډګر",
+        "surface": "د سطحې او کارت پرتې",
+        "success": "خوندي شو",
+        "warning": "وګورئ",
+        "destructive": "ړنګول",
+        "info": "معلومات"
+      }
+    },
+    "examples": {
+      "title": "د ژباړې بېلګې",
+      "greeting": "سلام، {{name}}!",
+      "itemCount_one": "{{count}} خوندي شوی توکی",
+      "itemCount_other": "{{count}} خوندي شوي توکي",
+      "nestedLabel": "برېښنالیک پته"
+    }
+  },
+  "accessibility": {
+    "openLanguageSelector": "د ژبې ټاکونکی پرانیستل",
+    "selectLanguage": "{{language}} ټاکل",
+    "selectedLanguage": "{{language}} ټاکل شوې ده",
+    "selectBaseColor": "د {{color}} رنګ ټاکل",
+    "openThemeSettings": "د بڼې تنظیمات پرانیستل"
+  },
+  "navigation": {
+    "home": "کور",
+    "settings": "تنظیمات",
+    "establishments": "تاسیسات",
+    "inspections": "تفتیشونه"
+  },
+  "medicines": {
+    "title": "تایید شوي درمل",
+    "search": "د نوم یا ATC کوډ له مخې لټون",
+    "clearSearch": "لټون پاک کړئ",
+    "filters": "فلټرونه",
+    "resetFilters": "فلټرونه پاک کړئ",
+    "doneFilters": "بشپړ شو",
+    "removeFilter": "د {{value}} فلټر لرې کړئ",
+    "all": "ټول",
+    "category": "د درملو د ورکړې ډله",
+    "shortCategory": "ډله",
+    "type": "د درملو ډول",
+    "shortType": "ډول",
+    "categories": {
+      "POM": "یوازې په نسخه",
+      "OTC": "بې نسخې",
+      "CSL": "CSL",
+      "SPECIAL": "ځانګړي"
+    },
+    "types": {
+      "normal": "عمومي",
+      "basic": "اساسي"
+    },
+    "unnamed": "نوم نشته",
+    "atcCode": "WHO ATC {{code}}",
+    "notAvailable": "شتون نه لري",
+    "loadingDosageForms": "د درملو بڼې پورته کېږي",
+    "retryDosageForms": "د درملو بڼې بیا پورته کړئ",
+    "searchDosageForms": "د درملو بڼې ولټوئ",
+    "noDosageForms": "ورته بڼې ونه موندل شوې",
+    "moreDosageForms": "نورې بڼې ښکاره کړئ",
+    "details": {
+      "dosageForm": "د درملو بڼه",
+      "strength": "قوت",
+      "volume": "حجم"
+    },
+    "loading": "درمل پورته کېږي",
+    "errorTitle": "درمل پورته نه شول",
+    "errorDescription": "د انټرنېټ اتصال وګورئ او بیا هڅه وکړئ.",
+    "emptyTitle": "هیڅ درمل ونه موندل شول",
+    "emptyFiltered": "بل نوم، ATC کوډ یا فلټر وازمویئ.",
+    "emptyDescription": "اوس مهال د ښودلو لپاره تایید شوي درمل نشته.",
+    "clearSearchAndFilters": "لټون او فلټرونه پاک کړئ",
+    "retry": "بیا هڅه وکړئ",
+    "loadMore": "نور درمل ښکاره کړئ"
+  },
+  "complaints": {
+    "title": "ستاسو اندېښنې مهمې دي",
+    "description": "د درملو، درملتونونو او درملي خدمتونو په اړه ستاسو د اندېښنو لپاره ځانګړې برخه."
+  },
+  "mandi": {
+    "appName": "ماندي",
+    "loginDescription": "د خپلو تاسیساتو او تفتیش کاري چاپېریال ته ننوځئ.",
+    "email": "برېښنالیک",
+    "emailPlaceholder": "name@example.org",
+    "password": "پټنوم",
+    "passwordPlaceholder": "خپل پټنوم ولیکئ",
+    "loginFailed": "ننوتل ممکن نه شول. خپل معلومات او اړیکه وګورئ.",
+    "signIn": "ننوتل",
+    "signOut": "وتل",
+    "searchEstablishments": "تاسیسات ولټوئ",
+    "loadFailed": "معلومات نه شي پورته کېدای. اړیکه وګورئ او بیا هڅه وکړئ.",
+    "retry": "بیا هڅه",
+    "noEstablishments": "تاسیسات ونه موندل شول.",
+    "locationNotSet": "ځای نشته",
+    "inspectionCount": "{{count}} تفتیشونه",
+    "establishmentResults": "{{count}} تاسیسات",
+    "inspectionsTitle": "د تفتیش کاري ځای",
+    "inspectionsDescription": "د خپل حساب لپاره شته چک‌لېستونه او وروستي تفتیشونه وګورئ. ساحوي فورمې په ODK Collect کې ډکې کړئ.",
+    "checklists": "شته چک‌لېستونه",
+    "ready": "په ODK کې شته",
+    "notDeployed": "نه دی خپور شوی",
+    "checklistSummary": "{{code}} · {{count}} سپارنې",
+    "openOdkCollectHint": "د دې چک‌لېست د ډکولو لپاره ODK Collect وکاروئ. سپارل شوي تفتیشونه تر همغږۍ وروسته دلته ښکاري.",
+    "recentInspections": "وروستي تفتیشونه",
+    "unknownEstablishment": "تاسیسات نه دي تړل شوي",
+    "noChecklists": "د دې حساب لپاره چک‌لېست نشته.",
+    "noInspections": "تر اوسه د تفتیش سپارنې نشته.",
+    "establishmentDetails": "د تاسیساتو جزئیات",
+    "totalInspections": "ټول تفتیشونه",
+    "inspectionsThisYear": "سږ کال",
+    "inspectionHistory": "د تفتیش مخینه",
+    "dateUnavailable": "نېټه نشته",
+    "connectionFailed": "له ماندي سره اړیکه نه شته. د API پته او اړیکه وګورئ.",
+    "launchOdkCollect": "ODK Collect پرانیستل",
+    "odkCollectUnavailableTitle": "ODK Collect نه شته",
+    "odkCollectUnavailable": "ODK Collect په دې وسیله نصب او تنظیم کړئ، بیا هڅه وکړئ."
+  }
+}

@@ -145,6 +145,8 @@ class RegistrySyncCursor(models.Model):
     last_success_at = models.DateTimeField(null=True, blank=True)
     last_error = models.CharField(max_length=250, blank=True)
     counts = models.JSONField(default=dict)
+    source_total = models.PositiveIntegerField(null=True, blank=True)
+    source_total_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["source", "kind"], name="registry_sync_cursor_unique")]

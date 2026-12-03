@@ -14,7 +14,7 @@ import { useNavigate } from "react-router";
 import { DialogClose } from "@/components/ui/dialog";
 import CustomForm from "@/components/ui/custom/CustomForm";
 import FormInput from "@/components/ui/custom/CustomInput";
-import FormSelect from "@/components/ui/custom/CustomSelect";
+import { Select } from "@/components/ui/custom/Select";
 import FormTextarea from "@/components/ui/custom/CustomTextarea";
 import { api, errorMessage } from "@/lib/api";
 import { notify } from "@/lib/notify";
@@ -90,29 +90,29 @@ export default function EstablishmentForm({
           maxLength={250}
           rules={{ required: t("Required") }}
         />
-        <FormSelect
+        <Select
           form={form}
           name="kind"
           label={t("Type")}
-          items={establishmentKinds.map((value) => ({
+          options={establishmentKinds.map((value) => ({
             value,
             label: t(choiceLabel(value)),
           }))}
         />
-        <FormSelect
+        <Select
           form={form}
           name="province"
           label={t("Province")}
-          items={locations.provinces.map((province) => ({
+          options={locations.provinces.map((province) => ({
             value: String(province.id),
             label: locationName(province.name, province.name_local),
           }))}
         />
-        <FormSelect
+        <Select
           form={form}
           name="district"
           label={t("District")}
-          items={districtOptions.map((district) => ({
+          options={districtOptions.map((district) => ({
             value: String(district.id),
             label: districtName(district.name, district.name_local),
           }))}

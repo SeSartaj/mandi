@@ -1,4 +1,8 @@
 import mimetypes
+from io import BytesIO
+from pathlib import Path
+import re
+from zipfile import BadZipFile
 """Helpers that turn raw collection submissions into displayable inspection data."""
 
 import re
@@ -15,6 +19,8 @@ META_KEYS = {
     "_tags",
     "_validation_status",
     "_xform_id_string",
+    "deviceid",
+    "device_id",
     "formhub/uuid",
     "meta/instanceID",
     "meta/instanceName",
@@ -22,6 +28,8 @@ META_KEYS = {
     "start",
     "end",
     "today",
+    "audit",
+    "start_location",
     "instanceID",
     "uuid",
     "rootUuid",
@@ -31,7 +39,7 @@ META_KEYS = {
     "establishment_id",
 }
 
-SECTION_SCORE_PREFIXES = ("score_", "max_", "pct_", "title_")
+SECTION_SCORE_PREFIXES = ("score_", "max_", "pct_", "title_", "order_")
 COMPUTED_KEYS = {"result_pct", "result_percent", "score_total", "max_total"}
 
 # Fallback section order for submissions that predate the ``title_``/``order_``
@@ -94,6 +102,34 @@ def first_label(value):
     return str(value) if value else ""
 
 
+def _label_translations(row):
+    translations = {}
+    for key, value in row.items():
+        if not isinstance(key, str) or not key.startswith("label::") or not value:
+            continue
+        language = key.split("::", 1)[1]
+        match = re.search(r"\(([a-z]{2}(?:[-_][a-z]{2})?)\)\s*$", language, re.I)
+        if match:
+            code = match.group(1).replace("_", "-").split("-", 1)[0].lower()
+        else:
+            normalized = language.casefold()
+            code = normalized if normalized in {"en", "fa", "ps"} else next(
+                (
+                    code
+                    for names, code in (
+                        (("pashto", "pushto"), "ps"),
+                        (("dari", "farsi", "persian"), "fa"),
+                        (("english",), "en"),
+                    )
+                    if any(name in normalized for name in names)
+                ),
+                "",
+            )
+        if code:
+            translations[code] = str(value)
+    return translations
+
+
 def form_schema(asset):
     """Describe the deployed form.
 
@@ -106,19 +142,25 @@ def form_schema(asset):
     choices = content.get("choices") or []
 
     labelled_choices = {}
+    translated_choices = {}
     for choice in choices:
         list_name = choice.get("list_name")
         if not list_name:
             continue
-        labelled_choices.setdefault(list_name, {})[str(choice.get("name"))] = first_label(
-            choice.get("label")
-        )
+        choice_name = str(choice.get("name"))
+        labelled_choices.setdefault(list_name, {})[choice_name] = first_label(choice.get("label"))
+        translations = _label_translations(choice)
+        if translations:
+            translated_choices.setdefault(list_name, {})[choice_name] = translations
 
     labels = {}
+    label_translations = {}
     choice_labels = {}
+    choice_translations = {}
     node_types = {}
     paths = {}
     groups = {}
+    group_translations = {}
     order = []
     for node in survey:
         name = node.get("name")
@@ -127,12 +169,18 @@ def form_schema(asset):
         node_type = str(node.get("type") or "")
         if node_type in ("begin_group", "begin_repeat"):
             groups[name] = first_label(node.get("label"))
+            translations = _label_translations(node)
+            if translations:
+                group_translations[name] = translations
             continue
         if node_type in ("end_group", "end_repeat"):
             continue
 
         order.append(name)
         labels[name] = first_label(node.get("label"))
+        translations = _label_translations(node)
+        if translations:
+            label_translations[name] = translations
         node_types[name] = node_type
         path = node.get("$xpath")
         if path:
@@ -148,14 +196,68 @@ def form_schema(asset):
                     break
         if list_name in labelled_choices:
             choice_labels[name] = labelled_choices[list_name]
+            if list_name in translated_choices:
+                choice_translations[name] = translated_choices[list_name]
     return {
         "labels": labels,
+        "label_translations": label_translations,
         "choices": choice_labels,
+        "choice_translations": choice_translations,
         "types": node_types,
         "paths": paths,
         "groups": groups,
+        "group_translations": group_translations,
         "order": order,
     }
+
+
+def form_schema_from_xlsform(checklist):
+    """Recover translated question metadata for deployments created before it was stored."""
+    if not checklist or not checklist.xlsform:
+        return {}
+    from openpyxl import load_workbook
+
+    from .xlsform import XlsFormError, _as_xlsx
+
+    try:
+        with checklist.xlsform.open("rb") as source:
+            content, _ = _as_xlsx(Path(checklist.xlsform.name).name, source.read())
+        workbook = load_workbook(BytesIO(content), data_only=True, read_only=True)
+    except (OSError, ValueError, BadZipFile, XlsFormError):
+        return {}
+
+    def records(sheet_name, required_headers):
+        if sheet_name not in workbook.sheetnames:
+            return []
+        sheet = workbook[sheet_name]
+        header_row = None
+        headers = []
+        for row_number, values in enumerate(
+            sheet.iter_rows(min_row=1, max_row=min(sheet.max_row, 10), values_only=True),
+            start=1,
+        ):
+            candidate = [str(value).strip() if value is not None else "" for value in values]
+            if required_headers.issubset(candidate):
+                header_row = row_number
+                headers = candidate
+                break
+        if header_row is None:
+            return []
+        result = []
+        for values in sheet.iter_rows(min_row=header_row + 1, values_only=True):
+            row = {header: value for header, value in zip(headers, values) if header}
+            if row.get("name"):
+                result.append(row)
+        return result
+
+    asset = {
+        "content": {
+            "survey": records("survey", {"type", "name"}),
+            "choices": records("choices", {"list_name", "name"}),
+        }
+    }
+    workbook.close()
+    return form_schema(asset)
 
 
 def group_name(path):
@@ -367,7 +469,10 @@ def submission_answers(data, schema):
 
 
 def _is_internal(name):
-    if name in META_KEYS or name in COMPUTED_KEYS or name.startswith("meta/"):
+    value = str(name).casefold()
+    if value in META_KEYS or value in COMPUTED_KEYS or value.startswith("meta/"):
+        return True
+    if value.endswith("@odata.navigationlink"):
         return True
     # Establishment details injected into the deployed form are prompts, not answers.
     if name.startswith("mandi_est_"):
@@ -410,4 +515,18 @@ def flatten_answers(value, prefix=""):
             result[path] = [coords[1], coords[0]] if len(coords) >= 2 else []
         else:
             result[path] = item
+    return result
+
+
+def point_accuracies(value, prefix=""):
+    result = {}
+    for key, item in (value or {}).items():
+        path = f"{prefix}/{key}" if prefix else key
+        if isinstance(item, dict) and item.get("type") == "Point":
+            properties = item.get("properties") or {}
+            accuracy = _as_float(properties.get("accuracy")) if isinstance(properties, dict) else None
+            if accuracy is not None:
+                result[leaf_name(path)] = accuracy
+        elif isinstance(item, dict):
+            result.update(point_accuracies(item, path))
     return result

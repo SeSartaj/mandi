@@ -9,7 +9,7 @@ import { PageSection } from "@/components/PageSection";
 import { AppDialog } from "@/components/public/AppDialog";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
-import { AppSelect } from "@/components/public/AppSelect";
+import { Select } from "@/components/ui/custom/Select";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -127,6 +127,9 @@ export default function EstablishmentMappings({
                   {link.is_primary ? (
                     <Badge variant="secondary">{t("Primary")}</Badge>
                   ) : null}
+                  {Boolean(link.details.location_review) && (
+                    <Badge variant="outline">{t("Location mapping needs review")}</Badge>
+                  )}
                 </div>
                 <small className="text-muted-foreground block">
                   {String(link.details.name || establishment.name)}
@@ -183,8 +186,8 @@ export default function EstablishmentMappings({
             </p>
           ) : (
             <>
-              <AppSelect
-                label={t("System")}
+              <Select
+                placeholder={t("System")}
                 value={source}
                 onChange={(value) => {
                   setSource(String(value));

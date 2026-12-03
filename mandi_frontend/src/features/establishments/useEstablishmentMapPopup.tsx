@@ -17,6 +17,7 @@ import { useLocationName } from "@/features/establishments/registry";
 import { choiceLabel } from "@/features/shared/labels";
 import {
   formatAddress1,
+  formatAddress2,
   localizedAddressValue,
   type AddressFieldValue,
 } from "@/features/establishments/address";
@@ -33,6 +34,7 @@ export type EstablishmentPopupItem = {
   district_local?: AddressFieldValue;
   neighborhood?: AddressFieldValue;
   village?: AddressFieldValue;
+  street?: AddressFieldValue;
   house_number?: AddressFieldValue;
   floor?: AddressFieldValue;
   market?: AddressFieldValue;
@@ -67,8 +69,7 @@ export function useEstablishmentMapPopup() {
       const content = document.createElement("div");
       content.dir = i18n.language === "en" ? "ltr" : "rtl";
       const Icon = typeIcons[item.kind ?? ""] ?? Building2;
-      const address1 = formatAddress1(
-        {
+      const addressFields = {
           province: locationName(
             localizedAddressValue(item.province, i18n.language),
             localizedAddressValue(item.province_local, i18n.language),
@@ -78,18 +79,20 @@ export function useEstablishmentMapPopup() {
             localizedAddressValue(item.district_local, i18n.language),
           ),
           village: item.village,
+          street: item.street,
           market: item.market,
           floor: item.floor,
           house_number: item.house_number,
-        },
+          neighborhood: item.neighborhood,
+          landmark: item.landmark,
+          address: item.address,
+        };
+      const address1 = formatAddress1(
+        addressFields,
         i18n.language,
         t,
       );
-      const address2 =
-        localizedAddressValue(item.landmark, i18n.language) ||
-        localizedAddressValue(item.neighborhood, i18n.language) ||
-        localizedAddressValue(item.address, i18n.language) ||
-        "—";
+      const address2 = formatAddress2(addressFields, i18n.language);
       const areaLabel = localizedAddressValue(item.area, i18n.language);
       const locale = (i18n.resolvedLanguage || i18n.language || "en").split("-")[0];
       // Registries store the native name in `name`; use it for Dari and Pashto
@@ -158,9 +161,9 @@ export function useEstablishmentMapPopup() {
           <div className="grid gap-0.5 border-t border-slate-200 pt-1.5">
             <span className="text-[10px] leading-4 font-medium text-slate-500">{t("Address")}</span>
             <span dir="auto" className="text-[13px] leading-5 break-words text-slate-800">
-              {address1 || "—"}
+              {address1 || address2 || "—"}
             </span>
-            {address2 && address2 !== "—" && !address1.includes(address2) ? (
+            {address1 && address2 && !address1.includes(address2) ? (
               <span dir="auto" className="text-[13px] leading-5 break-words text-slate-800">
                 {address2}
               </span>
@@ -170,6 +173,7 @@ export function useEstablishmentMapPopup() {
       );
       const popup = new Popup({
         offset: 25,
+        closeOnClick: false,
         className: `establishment-map-popup ${content.dir === "rtl" ? "establishment-map-popup-rtl" : "establishment-map-popup-ltr"}`,
       }).setDOMContent(content);
       // Marker popups can reopen. Mount for each opening, and release the React

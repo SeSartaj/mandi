@@ -4,6 +4,7 @@ from apps.core.models import District, Province
 from apps.establishments.models import Establishment, EstablishmentType, SourceLink
 from apps.inspections.models import Checklist
 from apps.integrations.models import CollectionSubmission
+from apps.integrations.addresses import address_text
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
@@ -12,7 +13,7 @@ from rest_framework import serializers
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = get_user_model()
-        fields = ("id", "username", "email", "display_name", "position", "is_active", "is_staff", "groups", "restrict_checklist_access", "allowed_checklists")
+        fields = ("id", "username", "email", "display_name", "position", "is_active", "is_staff", "groups", "restrict_checklist_access", "allowed_checklists", "is_superuser", "restrict_establishment_access", "allowed_provinces", "allowed_establishment_types")
 
 
 class EmployeeDetailSerializer(UserSerializer):
@@ -21,7 +22,6 @@ class EmployeeDetailSerializer(UserSerializer):
 
     class Meta(UserSerializer.Meta):
         fields = UserSerializer.Meta.fields + (
-            "is_superuser",
             "date_joined",
             "last_login",
             "groups_info",
@@ -118,6 +118,8 @@ class DistrictField(serializers.PrimaryKeyRelatedField):
 
 
 class EstablishmentSerializer(serializers.ModelSerializer):
+    inspection_count = serializers.IntegerField(read_only=True)
+    last_inspection_at = serializers.DateTimeField(read_only=True, allow_null=True)
     province = ProvinceField()
     district = DistrictField()
     province_name = serializers.CharField(source="province.name", read_only=True)
@@ -126,6 +128,38 @@ class EstablishmentSerializer(serializers.ModelSerializer):
     district_name_local = serializers.CharField(source="district.name_local", read_only=True)
     source_links = SourceLinkSerializer(many=True, read_only=True)
     primary_source = serializers.ReadOnlyField()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # List/detail queries prefetch these links. Display source names while
+        # mappings await review, without assigning source IDs to catalog fields.
+        primary = next((link for link in instance.source_links.all() if link.is_primary), None)
+        details = primary.details if primary and isinstance(primary.details, dict) else {}
+        source_names = {}
+        for field in ("province", "district"):
+            value = details.get(field)
+            native = address_text(value)
+            if isinstance(value, dict):
+                english = address_text(value.get("name_en")) or address_text(value.get("name")) or native
+                local = address_text(value.get("name_fa")) or address_text(value.get("name_ps")) or native
+            else:
+                english = local = native
+            source_names[field] = (english, local)
+
+        for field in ("province", "district"):
+            if getattr(instance, f"{field}_id") is not None:
+                continue
+            english, local = source_names[field]
+            if field == "district" and instance.province_id:
+                # A pending source province can disagree with a retained catalog
+                # province. Do not display a district from that other province.
+                source_province = {name.casefold() for name in source_names["province"] if name}
+                catalog_province = {name.casefold() for name in (instance.province.name, instance.province.name_local) if name}
+                if not source_province.intersection(catalog_province):
+                    english = local = ""
+            data[f"{field}_name"] = english
+            data[f"{field}_name_local"] = local
+        return data
 
     class Meta:
         model = Establishment
@@ -144,6 +178,8 @@ class EstablishmentSerializer(serializers.ModelSerializer):
             "longitude",
             "source_links",
             "primary_source",
+            "inspection_count",
+            "last_inspection_at",
             "created_at",
             "updated_at",
         )
@@ -217,6 +253,8 @@ class SubmissionFilters(serializers.Serializer):
     establishment_id = serializers.UUIDField(required=False)
     establishment_kind = serializers.CharField(max_length=20, required=False)
     checklist_id = serializers.IntegerField(min_value=1, required=False)
+    submitter = serializers.RegexField(r"^[^:]+:[^:]+:[^:]+$", required=False, max_length=352)
+    ordering = serializers.ChoiceField(choices=("duration", "-duration", "score", "-score"), required=False)
     date_from = serializers.DateField(required=False)
     date_to = serializers.DateField(required=False)
 
@@ -241,3 +279,6 @@ class EmployeeUpdate(serializers.Serializer):
     group_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), required=False)
     restrict_checklist_access = serializers.BooleanField(required=False)
     checklist_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), required=False)
+    restrict_establishment_access = serializers.BooleanField(required=False)
+    province_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), required=False)
+    establishment_type_ids = serializers.ListField(child=serializers.SlugField(), required=False)

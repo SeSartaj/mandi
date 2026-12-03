@@ -10,6 +10,7 @@ import { PageSection } from "@/components/PageSection";
 import { AppDialog } from "@/components/public/AppDialog";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
+import { Select } from "@/components/ui/custom/Select";
 import AppTable from "@/components/public/AppTable";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { DeploymentBadge } from "./DeploymentBadge";
@@ -306,26 +307,22 @@ export default function ChecklistsPage() {
         <p className="font-medium">
           {deploying?.name}
         </p>
-        <label className="mt-4 block space-y-1 text-sm">
+        <div className="mt-4 space-y-1 text-sm">
           <span className="font-medium">{t("ODK project")}</span>
-          <select
-            className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+          <Select
+            placeholder={t("ODK project")}
+            className="w-full"
             value={deployProject}
-            onChange={(event) =>
-              setDeployProject(event.target.value ? Number(event.target.value) : "")
+            onChange={(value) =>
+              setDeployProject(value === "" ? "" : Number(value))
             }
             disabled={deploy.isPending}
-          >
-            <option value="">{t("Default project")}</option>
-            {(projects.data ?? [])
-              .filter((project) => !project.archived)
-              .map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-          </select>
-        </label>
+            options={[
+              { value: "", label: t("Default project") },
+              ...(projects.data ?? []).filter((project) => !project.archived).map((project) => ({ value: project.id, label: project.name })),
+            ]}
+          />
+        </div>
         {projects.error ? (
           <p className="muted text-sm">{errorMessage(projects.error)}</p>
         ) : null}

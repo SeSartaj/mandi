@@ -4,34 +4,198 @@ import uuid
 
 from django.db import transaction, IntegrityError
 from django.core.exceptions import ValidationError as ModelValidationError
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
-from apps.accounts.services import require
+from apps.accounts.services import require, scope_establishments
+from apps.core.models import District, Province
+from apps.integrations.addresses import address_text
 
 from .models import Establishment, EstablishmentType, SourceLink
 
 
+def _source_location_matches(field, lookup, value):
+    """Search stored display names, including multilingual source objects."""
+    query = Q(**{f"details__{field}__{lookup}": value})
+    for key in ("name", "name_en", "name_fa", "name_ps"):
+        query |= Q(**{f"details__{field}__{key}__{lookup}": value})
+    return query
+
+
+def _source_location_names(field, names):
+    query = Q()
+    for name in sorted({name for name in names if name}):
+        query |= _source_location_matches(field, "iexact", name)
+    return query
+
+
+def _province_catalog(value=None):
+    provinces = Province.objects.filter(country__code="AF")
+    if value:
+        key = _location_key(value)
+        provinces = provinces.filter(pk=key) if key is not None else provinces.filter(
+            Q(name__iexact=str(value)) | Q(name_local__iexact=str(value))
+        )
+    return provinces
+
+
+def _primary_source_matches(query):
+    # EXISTS keeps secondary links out and avoids duplicating rows or counts.
+    return Exists(SourceLink.objects.filter(
+        query, establishment_id=OuterRef("pk"), is_primary=True,
+    ))
+
+
+def _province_matches(provinces):
+    """Filter missing catalog locations by the primary source's display name.
+
+    This is a read-only fallback; it does not approve location mappings or
+    override a reviewed catalog location with conflicting source details.
+    """
+    rows = list(provinces.values_list("pk", "name", "name_local"))
+    query = Q(province_id__in=[pk for pk, _, _ in rows])
+    names = {name for _, english, local in rows for name in (english, local) if name}
+    if names:
+        source_query = Q()
+        for name in names:
+            source_query |= _source_location_matches("province", "iexact", name)
+        query |= Q(province__isnull=True) & Q(_primary_source_matches(source_query))
+    return query
+
+
+def _source_district_matches(names, provinces):
+    """Match a primary-source district and its parent in the same source row."""
+    query = Q(pk__in=[])
+    names = [name for name in names if name]
+    if not names:
+        return query
+    for province in provinces:
+        source_query = (
+            _source_location_names("district", names)
+            & _source_location_names("province", (province.name, province.name_local))
+        )
+        query |= (
+            Q(district__isnull=True)
+            & (Q(province__isnull=True) | Q(province_id=province.pk))
+            & Q(_primary_source_matches(source_query))
+        )
+    return query
+
+
+def _district_matches(value, provinces, province_selected=False):
+    districts = District.objects.filter(province__in=provinces).select_related("province")
+    if str(value).startswith("name:"):
+        # Source-only city districts have no local catalog ID. Encode the local
+        # parent ID with their name, never treat an external ID as a local PK.
+        parts = str(value).split(":", 2)
+        if len(parts) != 3 or not parts[1].isdigit() or not parts[2].strip():
+            return Q(pk__in=[])
+        try:
+            parent_id = int(parts[1])
+        except ValueError:
+            return Q(pk__in=[])
+        parents = provinces.filter(pk=parent_id)
+        return _source_district_matches([parts[2]], parents)
+    key = _location_key(value)
+    if key is None:
+        districts = districts.filter(Q(name__iexact=str(value)) | Q(name_local__iexact=str(value)))
+    else:
+        districts = districts.filter(pk=key)
+    rows = list(districts)
+    query = Q(district_id__in=[row.pk for row in rows])
+    for district in rows:
+        query |= _source_district_matches((district.name, district.name_local), [district.province])
+    # Also support an explicit source name when the caller provides a province.
+    if key is None and province_selected:
+        query |= _source_district_matches([str(value)], provinces)
+    return query
+
+
+def district_filter_options(actor, province=None):
+    require(actor, "establishments.view_establishment")
+    provinces = list(_province_catalog(province))
+    by_name = {}
+    by_id = {item.pk: item for item in provinces}
+    for parent in provinces:
+        for name in (parent.name, parent.name_local):
+            if name:
+                by_name.setdefault(name.casefold(), set()).add(parent.pk)
+    options, catalog_names = {}, set()
+    for district in District.objects.filter(province__in=provinces).select_related("province"):
+        options[str(district.pk)] = {
+            "value": str(district.pk), "name": district.name, "name_local": district.name_local,
+            "province_name": district.province.name, "province_name_local": district.province.name_local,
+        }
+        for name in (district.name, district.name_local):
+            if name:
+                catalog_names.add((district.province_id, name.casefold()))
+
+    source_locations = SourceLink.objects.filter(
+        is_primary=True, establishment__district__isnull=True,
+    )
+    if province:
+        establishments = Establishment.objects.filter(_province_matches(_province_catalog(province)))
+        source_locations = source_locations.filter(establishment_id__in=establishments.values("pk"))
+    source_locations = source_locations.order_by().values_list(
+        "details__province", "details__district", "establishment__province_id",
+    ).distinct()
+    for raw_parent, raw_district, assigned_parent in source_locations:
+        name = address_text(raw_district)
+        if not name:
+            continue
+        parent_names = [address_text(raw_parent)]
+        if isinstance(raw_parent, dict):
+            parent_names += [address_text(raw_parent.get(key)) for key in ("name", "name_en", "name_fa", "name_ps")]
+        parents = set().union(*(by_name.get(name.casefold(), set()) for name in parent_names))
+        if len(parents) != 1:
+            continue
+        parent_id = parents.pop()
+        if assigned_parent is not None and assigned_parent != parent_id:
+            continue
+        if (parent_id, name.casefold()) in catalog_names:
+            continue
+        parent = by_id[parent_id]
+        value = f"name:{parent_id}:{name}"
+        english = address_text(raw_district.get("name_en")) if isinstance(raw_district, dict) else ""
+        options[value] = {
+            "value": value,
+            "name": english or name,
+            "name_local": name,
+            "province_name": parent.name, "province_name_local": parent.name_local,
+        }
+    return sorted(options.values(), key=lambda item: (item["province_name"], item["name"]))
+
+
 def list_establishments(actor, filters):
     require(actor, "establishments.view_establishment")
-    qs = Establishment.objects.all()
+    qs = scope_establishments(actor, Establishment.objects.all())
     if filters.get("search"):
+        search = filters["search"]
+        source_query = (
+            _source_location_matches("province", "icontains", search)
+            | _source_location_matches("district", "icontains", search)
+        )
         qs = qs.filter(
-            Q(name__icontains=filters["search"])
-            | Q(address__icontains=filters["search"])
+            Q(name__icontains=search)
+            | Q(address__icontains=search)
+            | Q(province__name__icontains=search)
+            | Q(province__name_local__icontains=search)
+            | Q(district__name__icontains=search)
+            | Q(district__name_local__icontains=search)
+            | Q(_primary_source_matches(source_query))
+            | _province_matches(Province.objects.filter(
+                Q(name__icontains=search) | Q(name_local__icontains=search),
+                country__code="AF",
+            ))
         )
     if filters.get("kind"):
         qs = qs.filter(kind_id=filters["kind"])
-    for field in ("province", "district"):
-        value = filters.get(field)
-        if not value:
-            continue
-        key = _location_key(value)
-        if key is None:
-            qs = qs.filter(**{f"{field}__name__iexact": str(value)})
-        else:
-            qs = qs.filter(**{f"{field}_id": key})
+    provinces = _province_catalog(filters.get("province"))
+    if filters.get("province"):
+        qs = qs.filter(_province_matches(provinces))
+    if filters.get("district"):
+        qs = qs.filter(_district_matches(filters["district"], provinces, bool(filters.get("province"))))
     return qs
 
 
@@ -48,7 +212,7 @@ def _location_key(value):
 def get_establishment(actor, pk):
     require(actor, "establishments.view_establishment")
     try:
-        return Establishment.objects.prefetch_related("source_links").get(pk=pk)
+        return scope_establishments(actor, Establishment.objects.prefetch_related("source_links")).get(pk=pk)
     except Establishment.DoesNotExist as exc:
         raise NotFound("Establishment not found.") from exc
 
@@ -82,27 +246,21 @@ def save_establishment_type(actor, data, code=None):
 
 def _location_value(value, province=None):
     """Accept a model instance, an ID-free name, or empty; resolve names to core models."""
-    from apps.core.models import Country, District, Province
+    from apps.core.models import District, Province
 
     if value in (None, ""):
         return None
     if not isinstance(value, str):
         return value
-    country, _ = Country.objects.get_or_create(
-        code="AF", defaults={"name": "Afghanistan"}
-    )
-    # Registries send the local name while the catalog stores the English one,
-    # so match either column before creating a row.
-    names = Q(name__iexact=value) | Q(name_local__iexact=value)
+    names = Q(name__iexact=value.strip()) | Q(name_local__iexact=value.strip())
     if province is None:
-        existing = Province.objects.filter(names, country=country).order_by("-code").first()
-        if existing:
-            return existing
-        return Province.objects.create(country=country, name=value, code="")
-    existing = District.objects.filter(names, province=province).order_by("-code").first()
-    if existing:
-        return existing
-    return District.objects.create(province=province, name=value, code="")
+        matches = Province.objects.filter(names, country__code="AF", is_active=True)
+    else:
+        matches = District.objects.filter(names, province=province, is_active=True)
+    rows = list(matches[:2])
+    if len(rows) == 1:
+        return rows[0]
+    raise ValidationError("Select an existing, unambiguous province or district from the location catalog.")
 
 
 def _type_value(value):
@@ -152,6 +310,10 @@ def save_establishment(actor, data, pk=None):
     for key, value in values.items():
         if key in field_names:
             setattr(obj, key, value)
+    if not actor.is_superuser and actor.restrict_establishment_access:
+        if not actor.allowed_provinces.filter(pk=obj.province_id).exists() or (actor.allowed_establishment_types.exists() and not actor.allowed_establishment_types.filter(pk=obj.kind_id).exists()):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Establishment is outside your access scope.")
     if not pk:
         obj.created_by = actor
     obj.updated_by = actor
@@ -173,6 +335,7 @@ def connect_source(actor, pk, source, external_id):
     existing = obj.source_links.filter(source=source).first()
     if existing and existing.is_primary:
         raise ValidationError("Transfer ownership before replacing a primary mapping.")
+    _resolve_identity(record, source, obj)
     try:
         with transaction.atomic():
             link, _ = SourceLink.objects.update_or_create(
@@ -180,7 +343,7 @@ def connect_source(actor, pk, source, external_id):
                 source=source,
                 defaults={
                     "external_id": external_id,
-                    "details": {"name": record["name"]},
+                    "details": _source_map_details(obj, record),
                     "last_synced_at": timezone.now(),
                     "linked_by": actor,
                 },
@@ -294,6 +457,8 @@ def _source_map_details(establishment, record):
         "district",
         "address",
         "village",
+        "street",
+        "address_format_version",
         "house_number",
         "floor",
         "market",
@@ -337,6 +502,11 @@ def _source_map_details(establishment, record):
         value = source_details.get(key)
         if value is not None and value != "":
             details[key] = value
+    for key in ("province_external_id", "district_external_id"):
+        if key in source_details:
+            details[key] = source_details[key]
+    if record.get("location_review"):
+        details["location_review"] = record["location_review"]
     location = source_details.get("location")
     if location:
         details["location"] = location
@@ -363,30 +533,22 @@ def _identity(record):
     return result
 
 
-def _resolve_identity(identity):
-    """Map registry province/district names onto the core models."""
-    resolved = dict(identity)
-    province = _location_value(identity.get("province"))
-    resolved["province"] = province
-    resolved["district"] = (
-        _location_value(identity.get("district"), province) if province else None
-    )
+def _resolve_identity(record, source, obj=None):
+    from apps.integrations.locations import apply_locations
+
+    resolved = _identity(record)
+    locations, review = apply_locations(source, record.get("details", {}), obj)
+    resolved.update(locations)
+    record["location_review"] = review
     return resolved
 
 
 def _identity_matches(obj, identity):
-    return (
-        obj.name == identity["name"]
-        and obj.address == identity["address"]
-        and obj.latitude == identity["latitude"]
-        and obj.longitude == identity["longitude"]
-        and (obj.province.name if obj.province else "") == identity["province"]
-        and (obj.district.name if obj.district else "") == identity["district"]
-    )
+    return all(getattr(obj, key) == value for key, value in identity.items())
 
 
 def _apply_identity(obj, identity):
-    for key, value in _resolve_identity(identity).items():
+    for key, value in identity.items():
         setattr(obj, key, value)
 
 
@@ -396,7 +558,8 @@ def import_establishment(actor, source, external_id, kind):
     require(actor, "establishments.view_establishment")
     require(actor, "establishments.view_sourcelink")
     require(actor, "establishments.change_sourcelink")
-    from apps.integrations.services import source_record
+    from apps.integrations.services import source_record, require_unrestricted_registry
+    require_unrestricted_registry(actor)
     from .models import EstablishmentType
     if not EstablishmentType.objects.filter(pk=kind, is_active=True).exists():
         raise ValidationError({"kind": "Select an active establishment type."})
@@ -406,7 +569,7 @@ def import_establishment(actor, source, external_id, kind):
             raise ValidationError("This external record already belongs to a different establishment type.")
         return existing.establishment
     record = source_record(actor, source, external_id, kind)
-    obj = save_establishment(actor, dict(_resolve_identity(_identity(record)), kind=kind))
+    obj = save_establishment(actor, dict(_resolve_identity(record, source), kind=kind))
     try:
         with transaction.atomic():
             SourceLink.objects.create(establishment=obj, source=source, external_id=external_id,
@@ -428,7 +591,7 @@ def refresh_identity(actor, pk):
     if not link:
         raise ValidationError("This establishment is managed by Mandi.")
     record = source_record(actor, link.source, link.external_id, obj.kind_id)
-    _apply_identity(obj, _identity(record))
+    _apply_identity(obj, _resolve_identity(record, link.source, obj))
     obj.updated_by = actor
     try:
         obj.full_clean()
@@ -480,7 +643,7 @@ def sync_registry_record(actor, source, kind, record):
         if not link.is_primary:
             return "skipped"
         sync_related_mappings(actor, obj, source, record)
-        identity = _identity(record)
+        identity = _resolve_identity(record, source, obj)
         if _identity_matches(obj, identity):
             link.details = _source_map_details(obj, record)
             link.last_synced_at = timezone.now()
@@ -497,7 +660,7 @@ def sync_registry_record(actor, source, kind, record):
         link.last_synced_at = timezone.now()
         link.save(update_fields=["details", "last_synced_at"])
         return "updated"
-    obj = save_establishment(actor, dict(_resolve_identity(_identity(record)), kind=kind))
+    obj = save_establishment(actor, dict(_resolve_identity(record, source), kind=kind))
     try:
         with transaction.atomic():
             SourceLink.objects.create(establishment=obj, source=source, external_id=external_id,

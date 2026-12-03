@@ -1,10 +1,10 @@
 import SourceDetails, { DeferredMap, type SourceDetail } from "./SourceDetails";
 import RegistryOwnership from "@/features/establishments/RegistryOwnership";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Fingerprint, Link2, Pencil, Printer, RefreshCw } from "lucide-react";
+import { Boxes, Building2, ExternalLink, Factory, Fingerprint, Hospital, Link2, Pencil, Pill, Printer, RefreshCw, Ship, Stethoscope, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 
 import { Can } from "@/components/Can";
 import { PageSection } from "@/components/PageSection";
@@ -21,13 +21,23 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import EstablishmentForm from "@/features/establishments/EstablishmentForm";
 import EstablishmentMappings from "@/features/establishments/EstablishmentMappings";
 import SubmissionComparison from "@/features/submissions/SubmissionComparison";
-import { formatAddress1, type AddressFieldValue } from "@/features/establishments/address";
+import SubmissionActivity from "@/features/submissions/SubmissionActivity";
+import { formatAddress1, formatAddress2, type AddressFieldValue } from "@/features/establishments/address";
 import { useApiQuery } from "@/features/shared/api";
-import { choiceLabel, localizeAddress } from "@/features/shared/labels";
+import { choiceLabel } from "@/features/shared/labels";
 import type { Establishment, Submission, SubmissionGroup } from "@/lib/api";
 import { api, errorMessage } from "@/lib/api";
 import { notify } from "@/lib/notify";
 import { useSession } from "@/lib/session";
+
+const establishmentTypeIcons: Record<string, LucideIcon> = {
+  pharmacy: Pill,
+  wholesaler: Boxes,
+  importer: Ship,
+  factory: Factory,
+  hospital: Hospital,
+  clinic: Stethoscope,
+};
 
 function scoreVariant(percent: number | null | undefined) {
   if (percent === null || percent === undefined) return "secondary" as const;
@@ -104,6 +114,7 @@ function InspectionStats({ stats }: { stats: Establishment["inspection_stats"] }
 export default function EstablishmentDetailPage() {
   const { t, i18n } = useTranslation();
   const { id } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const client = useQueryClient();
   const { permissions } = useSession();
   const [edit, setEdit] = useState(false);
@@ -158,6 +169,7 @@ export default function EstablishmentDetailPage() {
   if (data.error)
     return <AppErrorState message={errorMessage(data.error)} onRetry={() => data.refetch()} />;
   const establishment = data.data!;
+  const EstablishmentIcon = establishmentTypeIcons[establishment.kind] ?? Building2;
   const location =
     establishment.latitude != null && establishment.longitude != null
       ? { latitude: establishment.latitude, longitude: establishment.longitude }
@@ -168,24 +180,30 @@ export default function EstablishmentDetailPage() {
   );
   const locationField = (label: string) =>
     licensingLocation?.fields.find((field) => field.label === label)?.value;
-  const address1 = formatAddress1(
-    {
-      province: locationField("Province") as AddressFieldValue,
-      district: locationField("District") as AddressFieldValue,
-      village: locationField("Village") as AddressFieldValue,
-      market: locationField("Market") as AddressFieldValue,
-      floor: locationField("Floor") as AddressFieldValue,
-      house_number: locationField("House number") as AddressFieldValue,
-    },
-    i18n.language,
-    t,
-  );
-  const profileAddress =
-    address1 ||
-    (i18n.language.split("-")[0] === "en"
-      ? establishment.address?.trim() || "—"
-      : localizeAddress(establishment.address) || "—");
+  const storedAddress = licensingLink?.details ?? surveyLink?.details ?? {};
+  const addressValue = (label: string, key: string) =>
+    (locationField(label) ?? storedAddress[key]) as AddressFieldValue;
+  const addressFields = {
+    province: addressValue("Province", "province") || establishment.province_name,
+    district: addressValue("District", "district") || establishment.district_name,
+    village: addressValue("Village", "village"),
+    street: addressValue("Street", "street"),
+    market: addressValue("Market", "market"),
+    floor: addressValue("Floor", "floor"),
+    house_number: addressValue("House number", "house_number"),
+    neighborhood: addressValue("Neighborhood", "neighborhood"),
+    landmark: addressValue("Landmark", "landmark"),
+    address: (locationField("Address") ?? storedAddress.address ?? establishment.address) as AddressFieldValue,
+  };
+  const address1 = formatAddress1(addressFields, i18n.language, t);
+  const address2 = formatAddress2(addressFields, i18n.language);
+  const profileAddress = [address1, address2].filter(Boolean).join(" · ") || "—";
   const profileSubtitle = `${t(choiceLabel(establishment.kind))} · ${profileAddress}`;
+  const availableTabs = ["overview", "checklists"];
+  if (licensingLink && permissions.includes("establishments.view_sourcelink")) availableTabs.push("licensing");
+  if (surveyLink && permissions.includes("establishments.view_sourcelink")) availableTabs.push("survey");
+  const requestedTab = searchParams.get("tab") ?? "overview";
+  const activeTab = availableTabs.includes(requestedTab) ? requestedTab : "overview";
 
   return (
     <div className="establishment-profile mx-auto w-full max-w-6xl space-y-6">
@@ -199,7 +217,12 @@ export default function EstablishmentDetailPage() {
       <div className="sticky top-0 z-40 print:hidden">
         <PageSection
           className="!py-0"
-          title={establishment.name}
+          title={
+            <span className="flex items-center gap-2">
+              <EstablishmentIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0">{establishment.name}</span>
+            </span>
+          }
           description={compactHeader ? undefined : profileSubtitle}
           headingLevel={1}
           contentClassName="hidden"
@@ -244,7 +267,22 @@ export default function EstablishmentDetailPage() {
         />
       </div>
 
-      <Tabs defaultValue="overview" className="space-y-4">
+      {establishment.source_links.some((link) => link.is_primary && Boolean(link.details.location_review)) && (
+        <p role="status" className="rounded-lg border p-3 text-sm text-muted-foreground">
+          {t("Location mapping needs review. Source location text is retained; catalog locations require administrator review.")}
+        </p>
+      )}
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(tab) => {
+          const next = new URLSearchParams(searchParams);
+          if (tab === "overview") next.delete("tab");
+          else next.set("tab", tab);
+          setSearchParams(next, { replace: true });
+        }}
+        className="space-y-4"
+      >
         <TabsList className="h-auto flex-wrap print:hidden">
           <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
           {licensingLink && permissions.includes("establishments.view_sourcelink") && (
@@ -338,9 +376,6 @@ export default function EstablishmentDetailPage() {
         <TabsContent value="checklists" className="space-y-6">
           <PageSection
             title={t("Checklist submissions")}
-            description={t(
-              "Every checklist this establishment has submissions for, with its most recent forms.",
-            )}
             actions={
               <Can permission="inspections.deploy_checklist">
                 <Button
@@ -374,7 +409,7 @@ export default function EstablishmentDetailPage() {
             ) : (
               <div className="space-y-8">
                 {(groups.data ?? []).map((group) => (
-                  <section key={group.checklist_id} className="space-y-3">
+                  <section key={group.checklist_id} className="space-y-3 border-b pb-6 last:border-b-0 last:pb-0">
                     <div className="flex flex-wrap items-end justify-between gap-2">
                       <div>
                         <h3 className="text-base font-semibold">
@@ -383,7 +418,7 @@ export default function EstablishmentDetailPage() {
                           </Link>
                         </h3>
                         <p className="text-muted-foreground text-sm">
-                          {t("{{count}} submissions", { count: group.count })}
+                          {t("Submissions")}: {group.count.toLocaleString()}
                           {group.last_submitted_at ? (
                             <>
                               {" · "}
@@ -409,10 +444,14 @@ export default function EstablishmentDetailPage() {
                         </Link>
                       </div>
                     </div>
-                    <AppTable className="min-w-[520px]">
+                    <p className="text-muted-foreground text-xs font-medium">{t("Recent submissions")}</p>
+                    <AppTable className="min-w-[640px]">
                       <TableHeader>
                         <TableRow>
                           <TableHead>{t("Submitted")}</TableHead>
+                          <TableHead>{t("Submitted by")}</TableHead>
+                          <TableHead>{t("Started")}</TableHead>
+                          <TableHead>{t("Finished")}</TableHead>
                           <TableHead>{t("Score")}</TableHead>
                           <TableHead className="print:hidden">{t("Action")}</TableHead>
                         </TableRow>
@@ -424,6 +463,13 @@ export default function EstablishmentDetailPage() {
                               <Link className="entity-link" to={`/submissions/${submission.id}`}>
                                 <SystemDateTime value={submission.submitted_at} includeTime />
                               </Link>
+                            </TableCell>
+                            <TableCell>{submission.submitted_by || "—"}</TableCell>
+                            <TableCell>
+                              <SystemDateTime value={submission.entry?.started_at} includeTime />
+                            </TableCell>
+                            <TableCell>
+                              <SystemDateTime value={submission.entry?.finished_at} includeTime />
                             </TableCell>
                             <TableCell>
                               <ScoreBadge percent={submission.scores?.percent} />
@@ -495,6 +541,8 @@ export default function EstablishmentDetailPage() {
                 </a>
               ) : null}
             </div>
+
+            <SubmissionActivity submission={selectedSubmission} />
 
             <section className="space-y-2">
               <h3 className="font-medium">{t("Section scores")}</h3>

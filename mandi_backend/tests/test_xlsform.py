@@ -282,3 +282,18 @@ class DeploymentTitleTests(SimpleTestCase):
         original = make_workbook(["type", "name", "label"], [["text", "name", "Name"]])
         workbook = load_workbook(BytesIO(set_form_title(original, "Saved title")))
         self.assertEqual(list(workbook["settings"].values), [("form_title",), ("Saved title",)])
+
+
+class VisibleScoreTests(SimpleTestCase):
+    def test_form_can_opt_in_to_visible_scores(self):
+        workbook = Workbook()
+        survey = workbook.active
+        survey.title = "survey"
+        survey.append(["type", "name", "label"])
+        survey.append(["note", "summary", "Score: ${result_pct}%"])
+        settings = workbook.create_sheet("settings")
+        settings.append(["mandi_show_scores"])
+        settings.append(["yes"])
+        output = BytesIO()
+        workbook.save(output)
+        self.assertEqual(hide_result_notes(output.getvalue()), output.getvalue())

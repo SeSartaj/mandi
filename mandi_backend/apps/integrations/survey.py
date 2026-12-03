@@ -146,7 +146,7 @@ def candidate(category, record):
         raise SurveyError("A Survey record has no application ID.")
     address = record.get("address") if isinstance(record.get("address"), dict) else {}
     province = _area_name(address.get("province_name")) or _area_name(address.get("province"))
-    district = _area_name(address.get("district_name"))
+    district = _area_name(address.get("district_name")) or _area_name(address.get("district"))
     village = _text(address.get("village"))
     exact_address = _text(address.get("exact_address"))
     owner, owner_phone = _applicant(record)
@@ -184,6 +184,9 @@ def candidate(category, record):
         "rejection_reason": _text(record.get("rejection_reason")),
         "is_resent": record.get("is_resent"),
     }
+    from .locations import external_id
+    details["province_external_id"] = external_id(address.get("province_name")) or external_id(address.get("province")) or _text(address.get("province_id"))
+    details["district_external_id"] = external_id(address.get("district_name")) or external_id(address.get("district")) or _text(address.get("district_id"))
     latitude, longitude = _coordinates(address)
     if latitude is not None and longitude is not None:
         details["location"] = {"latitude": latitude, "longitude": longitude}

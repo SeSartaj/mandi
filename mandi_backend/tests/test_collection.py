@@ -322,6 +322,20 @@ class CollectionWorkflowTests(TestCase):
         self.assertFalse(self.collector.is_active)
 
     @patch("apps.integrations.collection.provider")
+    def test_scope_failure_revokes_new_credential_before_form_assignment(self, provider):
+        self.grant.active = False
+        self.grant.save(update_fields=["active"])
+        self.collector.restrict_establishment_access = True
+        self.collector.save(update_fields=["restrict_establishment_access"])
+        provider.return_value.create_collector.return_value = {"id": "124", "token": "secret"}
+        provider.return_value.assign_scope.side_effect = CollectionError("scope unavailable")
+        with self.assertRaises(CollectionError):
+            provision(self.admin, self.collector, [self.checklist.pk])
+        provider.return_value.assign_collector.assert_not_called()
+        provider.return_value.delete_collector.assert_called_once_with("1", "124")
+        self.assertFalse(CollectorGrant.objects.filter(user=self.collector, active=True).exists())
+
+    @patch("apps.integrations.collection.provider")
     def test_one_credential_can_cover_multiple_checklists_in_a_project(self, provider):
         other = Checklist.objects.create(
             code="test-2",

@@ -75,7 +75,7 @@ class SurveyClientTests(TestCase):
         self.assertIsNone(second["next"])
         self.assertEqual(get.call_args.args[0], "http://survey.test:9100/api/applications/pharmacy/registration/list/")
         self.assertEqual(get.call_args.kwargs["headers"]["X-API-KEY"], "survey-test-key")
-        self.assertEqual(get.call_args.kwargs["params"], {"page": 2, "page_size": 2})
+        self.assertEqual(get.call_args.kwargs["params"], {"page": 2, "page_size": 2, "ordering": "created_at"})
         self.assertFalse(get.call_args.kwargs["allow_redirects"])
 
     @patch("apps.integrations.survey.requests.get")
@@ -243,6 +243,15 @@ class SurveySyncTests(TestCase):
             username="survey-manager", password="test-password"
         )
         EstablishmentType.objects.exclude(pk__in=["pharmacy", "wholesaler"]).update(is_active=False)
+        from apps.core.models import Province, District
+        from apps.integrations.locations import resolve_locations
+        from apps.integrations.models import ProvinceMapping, DistrictMapping
+        details = survey.candidate("pharmacy", SAMPLE)["details"]
+        resolve_locations("survey", details)
+        ProvinceMapping.objects.filter(source_id="survey").update(province=Province.objects.get(name="Hirat"))
+        DistrictMapping.objects.filter(source_id="survey").update(district=District.objects.get(province__name="Hirat", name="Injil"))
+        resolve_locations("survey", {"province": "Kabul", "province_external_id": "2"})
+        ProvinceMapping.objects.filter(source_id="survey", external_id="2").update(province=Province.objects.get(name="Kabul"))
         self.record = survey.candidate("pharmacy", SAMPLE)
         self.list_page = patch.object(
             ADAPTERS["survey"],
@@ -262,12 +271,12 @@ class SurveySyncTests(TestCase):
         obj = Establishment.objects.get()
         self.assertEqual(obj.kind_id, "pharmacy")
         self.assertEqual(obj.primary_source, "survey")
-        self.assertEqual(obj.province.name, "Herat")
+        self.assertEqual(obj.province.name, "Hirat")
         self.assertEqual(obj.district.name, "Injil")
         self.assertEqual(obj.latitude, 34.35)
         self.record["name"] = "Updated pharmacy"
         self.record["details"]["name"] = "Updated pharmacy"
-        self.record["details"]["province"] = "Kabul"
+        self.record["details"].update(province="Kabul", province_external_id="2", district="", district_external_id="")
         self.record["details"]["location"] = {"latitude": 34.5, "longitude": 69.2}
         self.assertEqual(sync_batch(self.actor, "survey", selected_kinds=["pharmacy"])["updated"], 1)
         obj.refresh_from_db()
@@ -285,7 +294,7 @@ class SurveySyncTests(TestCase):
 
     def test_existing_licensing_survey_reference_is_not_duplicated(self):
         obj = save_establishment(
-            self.actor, {"name": "Licensing pharmacy", "kind": "pharmacy", "province": "Herat"}
+            self.actor, {"name": "Licensing pharmacy", "kind": "pharmacy", "province": "Hirat"}
         )
         SourceLink.objects.create(
             establishment=obj, source="licensing", external_id="P-1",
@@ -302,7 +311,7 @@ class SurveySyncTests(TestCase):
 
     def test_survey_id_connected_to_another_type_is_skipped_as_duplicate(self):
         obj = save_establishment(
-            self.actor, {"name": "Licensing pharmacy", "kind": "pharmacy", "province": "Herat"}
+            self.actor, {"name": "Licensing pharmacy", "kind": "pharmacy", "province": "Hirat"}
         )
         SourceLink.objects.create(
             establishment=obj, source="survey", external_id="123",
@@ -326,6 +335,31 @@ class SurveySyncTests(TestCase):
         self.assertTrue(
             all(state.next_page == 1 for state in RegistrySyncCursor.objects.filter(source_id="survey"))
         )
+
+    def test_full_pass_stops_on_later_page_credential_failure(self):
+        from apps.integrations.registry_sync import sync_all
+        EstablishmentType.objects.exclude(pk="pharmacy").update(is_active=False)
+        with patch.object(ADAPTERS["survey"], "list_page", side_effect=[
+            {"results": [], "next": "more"},
+            survey.SurveyError("Survey rejected the server credentials."),
+        ]) as pages:
+            result = sync_all(self.actor, "survey", page_size=1)
+        self.assertEqual(pages.call_count, 2)
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(RegistrySyncCursor.objects.get().next_page, 2)
+
+    def test_source_total_is_persisted_separately_from_batch_counts(self):
+        with patch.object(ADAPTERS["survey"], "list_page", return_value={"results": [], "next": "more", "count": 28000}):
+            sync_batch(self.actor, "survey", selected_kinds=["pharmacy"])
+        state = RegistrySyncCursor.objects.get()
+        self.assertEqual(state.source_total, 28000)
+        self.assertIsNotNone(state.source_total_at)
+        reported_at = state.source_total_at
+        with patch.object(ADAPTERS["survey"], "list_page", side_effect=survey.SurveyError()):
+            sync_batch(self.actor, "survey", selected_kinds=["pharmacy"])
+        state.refresh_from_db()
+        self.assertEqual(state.source_total, 28000)
+        self.assertEqual(state.source_total_at, reported_at)
 
 
 @override_settings(

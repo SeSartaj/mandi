@@ -1,26 +1,22 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowLeft, CalendarDays, KeyRound, ShieldCheck, UserRound } from "lucide-react";
+import { CalendarDays, KeyRound, ShieldCheck, UserRound, MapPin } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { Can } from "@/components/Can";
 import { PageSection } from "@/components/PageSection";
 import { EditButton } from "@/components/public/ActionButton";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
-import AppTitle from "@/components/public/AppTitle";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CollectAccessSection } from "@/features/employees/CollectAccessSection";
 import { EmployeeEditDialog } from "@/features/employees/EmployeeEditDialog";
 import { projectNameMap } from "@/features/employees/projects";
 import { useApiQuery } from "@/features/shared/api";
-import type {
-  Checklist,
-  CollectionProjectDirectory,
-  EmployeeDetail,
-} from "@/lib/api";
+import type { Checklist, CollectionProjectDirectory, EmployeeDetail } from "@/lib/api";
 import { errorMessage } from "@/lib/api";
 
 function Stat({
@@ -33,12 +29,12 @@ function Stat({
   icon: typeof UserRound;
 }) {
   return (
-    <Card className="stat-card">
-      <div>
+    <Card className="min-w-0 gap-3 border-border/70 bg-card p-5 shadow-sm">
+      <div className="text-muted-foreground flex items-center justify-between gap-2 text-sm">
         <span>{label}</span>
         <Icon size={20} />
       </div>
-      <strong>{value}</strong>
+      <strong className="text-xl font-semibold break-words">{value}</strong>
     </Card>
   );
 }
@@ -47,7 +43,9 @@ export default function EmployeeDetailPage() {
   const { t } = useTranslation();
   const { id } = useParams();
   const [editing, setEditing] = useState(false);
+  const [activeTab, setActiveTab] = useState("overview");
   const employee = useApiQuery<EmployeeDetail>(["employee", String(id)], `/employees/${id}/`);
+  const accessOptions = useApiQuery<{ provinces: { id: number; name: string; name_local: string }[]; types: { code: string; name: string }[] }>(["access-options"], "/access-options/");
   const checklists = useApiQuery<Checklist[]>(["checklists"], "/checklists/");
   const projectDirectory = useApiQuery<CollectionProjectDirectory>(
     ["collection-projects"],
@@ -61,10 +59,7 @@ export default function EmployeeDetailPage() {
   if (employee.isPending) return <AppLoader label={t("Loading…")} className="py-16" />;
   if (employee.error) {
     return (
-      <AppErrorState
-        message={errorMessage(employee.error)}
-        onRetry={() => employee.refetch()}
-      />
+      <AppErrorState message={errorMessage(employee.error)} onRetry={() => employee.refetch()} />
     );
   }
 
@@ -76,23 +71,28 @@ export default function EmployeeDetailPage() {
 
   return (
     <div className="space-y-6">
-      <Link className="back-link" to="/employees">
-        <ArrowLeft size={16} />
-        {t("Employees")}
-      </Link>
-
-      <AppTitle
-        title={displayName}
+      <PageSection
+        className="!py-0"
+        headerClassName="py-4"
+        contentClassName="hidden"
+        showDivider={false}
+        headingLevel={1}
+        title={
+          <span className="flex items-center gap-2">
+            <UserRound className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0">{displayName}</span>
+          </span>
+        }
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
-            <span>{data.email}</span>
+            {data.display_name && <span dir="ltr">{data.email}</span>}
             {data.position ? <span>· {data.position}</span> : null}
             <Badge variant={data.is_active ? "default" : "secondary"}>
               {t(data.is_active ? "Active" : "Inactive")}
             </Badge>
           </span>
         }
-        others={
+        actions={
           <Can permission="accounts.change_user">
             <EditButton
               variant="secondary"
@@ -104,6 +104,7 @@ export default function EmployeeDetailPage() {
       />
 
       <div className="stats-grid">
+        <Stat label={t("Full name")} value={displayName} icon={UserRound} />
         <Stat
           label={t("Status")}
           value={t(data.is_active ? "Active" : "Inactive")}
@@ -114,11 +115,8 @@ export default function EmployeeDetailPage() {
           value={String(data.groups_info.length)}
           icon={ShieldCheck}
         />
-        <Stat
-          label={t("Checklist access")}
-          value={checklistScope}
-          icon={KeyRound}
-        />
+        <Stat label={t("Establishment access")} value={data.restrict_establishment_access ? t("{{count}} provinces", { count: data.allowed_provinces.length }) : t("All provinces")} icon={MapPin} />
+        <Stat label={t("Checklist access")} value={checklistScope} icon={KeyRound} />
         <Stat
           label={t("Joined")}
           value={<SystemDateTime value={data.date_joined} />}
@@ -126,111 +124,76 @@ export default function EmployeeDetailPage() {
         />
       </div>
 
-      <PageSection
-        title={t("Employee overview")}
-        description={t("Account details and access summary.")}
-      >
-        <dl className="info-grid">
-          {(
-            [
-              ["Full name", displayName],
-              ["Email", data.email],
-              ["Position", data.position || "—"],
-              ["Status", t(data.is_active ? "Active" : "Inactive")],
-              ["Staff access", data.is_staff ? t("Yes") : t("No")],
-              ["Superuser", data.is_superuser ? t("Yes") : t("No")],
-            ] as [string, string][]
-          ).map(([label, value]) => (
-            <div key={label}>
-              <dt>{t(label)}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-          <div>
-            <dt>{t("Joined")}</dt>
-            <dd>
-              <SystemDateTime value={data.date_joined} includeTime />
-            </dd>
-          </div>
-          <div>
-            <dt>{t("Last login")}</dt>
-            <dd>
-              <SystemDateTime value={data.last_login} includeTime />
-            </dd>
-          </div>
-        </dl>
-      </PageSection>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <PageSection
-          title={t("Permission groups")}
-          description={t("Role groups assigned to this employee.")}
-        >
-          {data.groups_info.length === 0 ? (
-            <p className="text-muted-foreground text-sm">{t("No permission groups assigned.")}</p>
-          ) : (
-            <div className="space-y-3">
-              {data.groups_info.map((group) => (
-                <article key={group.id} className="rounded-xl border p-4">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-medium">{t(group.name)}</h3>
-                    <Badge variant="secondary">
-                      {t("{{count}} permissions", { count: group.permissions.length })}
-                    </Badge>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {group.permissions.map((permission) => (
-                      <code
-                        key={permission}
-                        className="bg-muted rounded px-1.5 py-0.5 text-[11px] break-all"
-                      >
-                        {permission}
-                      </code>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </PageSection>
-
-        <PageSection
-          title={t("Checklist access")}
-          description={t("Checklists this employee can open and work with.")}
-        >
-          {!data.restrict_checklist_access ? (
-            <div className="rounded-xl border p-4">
-              <p className="font-medium">{t("All checklists")}</p>
-              <p className="text-muted-foreground text-sm">
-                {t("The employee's role still determines which actions are allowed.")}
-              </p>
-            </div>
-          ) : data.allowed_checklists_info.length === 0 ? (
-            <p className="text-muted-foreground text-sm">{t("No checklists allowed.")}</p>
-          ) : (
-            <div className="space-y-2">
-              {data.allowed_checklists_info.map((checklist) => (
-                <div
-                  key={checklist.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-                >
-                  <span className="font-medium">{checklist.name}</span>
-                  <code className="text-muted-foreground text-xs">{checklist.code}</code>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
+          <Can permission="accounts.change_user">
+            <TabsTrigger value="collect">{t("ODK Collect access")}</TabsTrigger>
+          </Can>
+        </TabsList>
+        <TabsContent value="overview">
+          <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+            <PageSection title={t("Establishment access")}>
+              <p className="font-medium">{data.restrict_establishment_access ? t("{{count}} provinces", { count: data.allowed_provinces.length }) : t("All provinces")}</p>
+              {data.restrict_establishment_access && <div className="mt-3 space-y-3 text-sm">
+                {accessOptions.error ? <AppErrorState message={errorMessage(accessOptions.error)} onRetry={() => accessOptions.refetch()} /> : <>
+                  <div className="flex flex-wrap gap-2">{accessOptions.data?.provinces.filter(p => data.allowed_provinces.includes(p.id)).map(p => <Badge key={p.id} variant="secondary">{p.name_local || p.name}</Badge>)}</div>
+                  <p className="text-muted-foreground">{data.allowed_establishment_types.length ? accessOptions.data?.types.filter(item => data.allowed_establishment_types.includes(item.code)).map(item => t(item.name)).join(", ") : t("All establishment types")}</p>
+                </>}
+              </div>}
+            </PageSection>
+            <PageSection title={t("Permission groups")}>
+              {data.groups_info.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                  {t("No permission groups assigned.")}
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {data.groups_info.map((group) => (
+                    <article key={group.id} className="rounded-lg border p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-medium">{t(group.name)}</h3>
+                        <Badge variant="secondary">
+                          {t("{{count}} permissions", { count: group.permissions.length })}
+                        </Badge>
+                      </div>
+                    </article>
+                  ))}
                 </div>
-              ))}
-            </div>
-          )}
-        </PageSection>
-      </div>
+              )}
+            </PageSection>
 
-      <Can permission="accounts.change_user">
-        <CollectAccessSection
-          employee={data}
-          checklists={checklists.data ?? []}
-          projectNames={projectNames}
-          projectDirectory={projectDirectory.data}
-        />
-      </Can>
+            <PageSection title={t("Checklist access")}>
+              {!data.restrict_checklist_access ? (
+                <p className="font-medium">{t("All checklists")}</p>
+              ) : data.allowed_checklists_info.length === 0 ? (
+                <p className="text-muted-foreground text-sm">{t("No checklists allowed.")}</p>
+              ) : (
+                <div className="space-y-2">
+                  {data.allowed_checklists_info.map((checklist) => (
+                    <div
+                      key={checklist.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+                    >
+                      <span className="font-medium">{checklist.name}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </PageSection>
+          </div>
+        </TabsContent>
+        <Can permission="accounts.change_user">
+          <TabsContent value="collect" forceMount hidden={activeTab !== "collect"}>
+            <CollectAccessSection
+              employee={data}
+              checklists={checklists.data ?? []}
+              projectNames={projectNames}
+              projectDirectory={projectDirectory.data}
+            />
+          </TabsContent>
+        </Can>
+      </Tabs>
 
       {editing ? (
         <EmployeeEditDialog

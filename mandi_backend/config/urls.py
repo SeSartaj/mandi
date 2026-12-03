@@ -4,12 +4,12 @@ from django.conf.urls.static import static
 from django.urls import path
 from django.http import JsonResponse
 from . import api
-from .api.establishments import EstablishmentsMap, NearbyEstablishments, RegistryCatalog, RegistryImport, RegistryRefresh, RegistryOwnership, RegistrySyncStatus, RegistrySystems, RegistrySystemSync, RegistrySystemFullSync
+from .api.establishments import EstablishmentDistrictOptions, EstablishmentsMap, NearbyEstablishments, RegistryCatalog, RegistryImport, RegistryRefresh, RegistryOwnership, RegistrySyncStatus, RegistrySystems, RegistrySystemSync, RegistrySystemFullSync
 from .schema import Schema
 from .api.checklists import ChecklistDownload
-from .api.accounts import EmployeeDetail
+from .api.accounts import EmployeeDetail, AccessOptions, GroupManagement
 from .api.dashboard import DashboardEmployeeActivity, DashboardSummary
-from .api.collection import CollectionSync, CollectionSubmissions, CollectionSubmissionDetail, CollectorAccess, CollectionAttachment, CollectionProjects, EntitySync, ChecklistQuestions, EstablishmentSubmissionGroups
+from .api.collection import CollectionSync, CollectionSubmissions, CollectionSubmissionDetail, CollectionSubmissionActivity, CollectorAccess, CollectionAttachment, CollectionProjects, EntitySync, ChecklistQuestions, EstablishmentSubmissionGroups, SubmissionUsers
 
 
 def health(request):
@@ -23,10 +23,14 @@ def health(request):
 
 
 urlpatterns = [
+    path("api/v1/access-options/", AccessOptions.as_view()),
+    path("api/v1/group-management/", GroupManagement.as_view()),
+    path("api/v1/group-management/<int:pk>/", GroupManagement.as_view()),
     path("api/v1/dashboard/summary/", DashboardSummary.as_view()),
     path("api/v1/dashboard/employee-activity/", DashboardEmployeeActivity.as_view()),
     path("api/v1/establishments/nearby/", NearbyEstablishments.as_view()),
     path("api/v1/establishments/map/", EstablishmentsMap.as_view()),
+    path("api/v1/establishments/district-options/", EstablishmentDistrictOptions.as_view()),
     path("api/v1/registry/sync/", RegistrySyncStatus.as_view()),
     path("api/v1/registry/systems/", RegistrySystems.as_view()),
     path("api/v1/registry/systems/<str:code>/sync/", RegistrySystemSync.as_view()),
@@ -48,11 +52,13 @@ urlpatterns = [
     path("api/v1/checklists/<int:pk>/collection-submissions/", CollectionSubmissions.as_view()),
     path("api/v1/checklists/<int:pk>/questions/", ChecklistQuestions.as_view()),
     path("api/v1/submissions/", CollectionSubmissions.as_view()),
+    path("api/v1/submissions/users/", SubmissionUsers.as_view()),
     path("api/v1/checklists/<int:pk>/versions/", api.ChecklistVersions.as_view()),
     path("api/v1/establishments/<uuid:establishment_pk>/collection-submissions/", CollectionSubmissions.as_view()),
     path("api/v1/establishments/<uuid:establishment_pk>/collection-groups/", EstablishmentSubmissionGroups.as_view()),
     path("api/v1/collection-submissions/<int:pk>/attachments/<int:index>/", CollectionAttachment.as_view()),
     path("api/v1/collection-submissions/<int:pk>/", CollectionSubmissionDetail.as_view()),
+    path("api/v1/collection-submissions/<int:pk>/activity/", CollectionSubmissionActivity.as_view()),
     path("api/health/", health),
     path("api/v1/schema/", Schema.as_view()),
 ]

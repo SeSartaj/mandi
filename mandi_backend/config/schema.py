@@ -171,6 +171,19 @@ def openapi_document():
         query=True,
     )
     route(
+        "/establishments/district-options/", "get",
+        "Catalog and province-scoped primary-source district filter choices",
+        array({
+            "type": "object",
+            "properties": {name: {"type": "string"} for name in (
+                "value", "name", "name_local", "province_name", "province_name_local",
+            )},
+        }),
+    )
+    paths["/establishments/district-options/"]["get"]["parameters"].append({
+        "name": "province", "in": "query", "required": False, "schema": {"type": "string"},
+    })
+    route(
         "/establishments/",
         "post",
         "Create establishment",

@@ -993,6 +993,13 @@ small {
   --marker-halo: color-mix(in srgb, var(--marker-base-color) 34%, transparent);
   --marker-halo-stroke: color-mix(in srgb, var(--marker-base-color) 52%, transparent);
 }
+.establishment-map-marker[data-selected="true"] > svg {
+  --marker-halo: color-mix(in srgb, var(--marker-base-color) 70%, transparent);
+  --marker-halo-stroke: #fff;
+  transform: scale(1.14);
+  transform-origin: center bottom;
+  filter: drop-shadow(0 0 2px #0f172a) drop-shadow(0 2px 3px rgb(15 23 42 / 35%));
+}
 .establishment-map-marker::after {
   position: absolute;
   z-index: -1;
@@ -1112,6 +1119,80 @@ small {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
   gap: 8px;
+}
+.submission-entry-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+.submission-entry-times > div {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--muted);
+  padding: 14px 16px;
+}
+.submission-entry-times dt,
+.submission-entry-times small {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.submission-entry-times dd {
+  margin-top: 7px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.submission-activity-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.submission-activity-counts > div {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.submission-activity-counts svg {
+  color: var(--primary);
+}
+.submission-activity-counts dt {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.submission-activity-counts dd {
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.submission-activity-timeline {
+  margin-inline-start: 5px;
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 18px;
+}
+.submission-activity-timeline li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 10px;
+  font-size: 13px;
+}
+.submission-activity-timeline-dot {
+  position: absolute;
+  inset-inline-start: -23px;
+  top: 16px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--card);
+  border-radius: 50%;
+  background: var(--primary);
+}
+@media (max-width: 480px) {
+  .submission-activity-counts {
+    grid-template-columns: 1fr;
+  }
 }
 .submission-comparison-option {
   display: flex;

@@ -74,3 +74,64 @@ class EmployeeDetail(APIView):
             request.user, pk, validated(EmployeeUpdate, request.data)
         )
         return Response(EmployeeDetailSerializer(employee).data)
+
+
+class AccessOptions(APIView):
+    def get(self, request):
+        accounts.require(request.user, "accounts.view_user")
+        from apps.core.models import Province
+        from apps.establishments.models import EstablishmentType
+        return Response({
+            "provinces": list(Province.objects.filter(is_active=True).values("id", "name", "name_local")),
+            "types": list(EstablishmentType.objects.filter(is_active=True).values("code", "name")),
+        })
+
+
+class GroupManagement(APIView):
+    def get(self, request):
+        from django.contrib.auth.models import Permission
+        accounts.require(request.user, "auth.view_group")
+        if not request.user.is_superuser:
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Only a superuser can manage groups.")
+        return Response({"groups": [{"id": g.pk, "name": g.name, "permission_ids": list(g.permissions.values_list("pk", flat=True))} for g in accounts.permission_groups(request.user)],
+                         "permissions": [{"id": p.pk, "name": p.name, "code": f"{p.content_type.app_label}.{p.codename}"} for p in Permission.objects.select_related("content_type").order_by("content_type__app_label", "codename")]})
+
+    def post(self, request):
+        return self.save(request)
+
+    def patch(self, request, pk):
+        return self.save(request, pk)
+
+    def save(self, request, pk=None):
+        from django.contrib.auth.models import Group, Permission
+        from django.shortcuts import get_object_or_404
+        from rest_framework import serializers
+        from rest_framework.exceptions import PermissionDenied
+        from django.db import transaction
+        if not request.user.is_superuser:
+            raise PermissionDenied("Only a superuser can manage groups.")
+        class Input(serializers.Serializer):
+            name = serializers.CharField(max_length=150)
+            permission_ids = serializers.ListField(child=serializers.IntegerField(min_value=1))
+        data = validated(Input, request.data)
+        permissions = list(Permission.objects.filter(pk__in=data["permission_ids"]))
+        if len(permissions) != len(set(data["permission_ids"])):
+            raise serializers.ValidationError({"permission_ids": "Select known permissions."})
+        if Group.objects.filter(name=data["name"]).exclude(pk=pk).exists():
+            raise serializers.ValidationError({"name": "A group with this name already exists."})
+        with transaction.atomic():
+            group = get_object_or_404(Group, pk=pk) if pk else Group()
+            group.name = data["name"]
+            group.save()
+            group.permissions.set(permissions)
+        return Response({"id": group.pk, "name": group.name}, status=200 if pk else 201)
+
+    def delete(self, request, pk):
+        from django.contrib.auth.models import Group
+        from django.shortcuts import get_object_or_404
+        from rest_framework.exceptions import PermissionDenied
+        if not request.user.is_superuser:
+            raise PermissionDenied("Only a superuser can manage groups.")
+        get_object_or_404(Group, pk=pk).delete()
+        return Response(status=204)
