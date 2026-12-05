@@ -41,6 +41,15 @@ class EstablishmentMapTests(TestCase):
     def test_map_returns_points_inside_viewport_at_high_zoom(self):
         for key, lat, lon in [("inside", 34.5, 69.2), ("outside", 35.5, 69.2)]:
             sync_registry_record(self.actor, "licensing", "pharmacy", self.record(key, lat, lon))
+        inside = Establishment.objects.get(name="inside")
+        SourceLink.objects.create(
+            establishment=inside, source="survey", external_id="survey-inside",
+            linked_by=self.actor,
+        )
+        SourceLink.objects.create(
+            establishment=inside, source="archive", external_id="archive-inside",
+            linked_by=self.actor,
+        )
 
         response = self.client.get("/api/v1/establishments/map/", {
             "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 13,
@@ -49,6 +58,7 @@ class EstablishmentMapTests(TestCase):
         self.assertEqual([row["name"] for row in response.data["results"]], ["inside"])
         self.assertEqual(response.data["results"][0]["latitude"], 34.5)
         self.assertEqual(response.data["results"][0]["longitude"], 69.2)
+        self.assertEqual(response.data["results"][0]["systems"], ["archive", "licensing", "survey"])
 
         response = self.client.get("/api/v1/establishments/map/", {
             "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 22,
@@ -79,6 +89,7 @@ class EstablishmentMapTests(TestCase):
             "west": 69.1, "south": 34.4, "east": 69.3, "north": 34.6, "zoom": 13,
         })
         for row in (nearby.data["results"][0], viewport.data["results"][0]):
+            self.assertEqual(row["systems"], ["licensing"])
             self.assertEqual(row["owner"], "Ahmad Karimi")
             self.assertEqual(row["owner_phone"], "0700000000")
             # Dari/Pashto popups need the native spelling, English keeps name_en.

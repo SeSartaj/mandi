@@ -221,9 +221,12 @@ export default function ChecklistDetailPage() {
               </TableHeader>
               <TableBody>
                 {rows.map((submission) => (
-                  <TableRow key={submission.id}>
+                  <TableRow key={submission.id} className="relative cursor-pointer hover:bg-muted/50">
                     <TableCell>
-                      <Link className="entity-link" to={`/submissions/${submission.id}`}>
+                      <Link
+                        className="entity-link after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-primary focus-visible:after:ring-inset"
+                        to={`/submissions/${submission.id}`}
+                      >
                         <SystemDateTime value={submission.submitted_at} includeTime />
                       </Link>
                     </TableCell>
@@ -236,7 +239,7 @@ export default function ChecklistDetailPage() {
                     <TableCell>
                       {submission.establishment_id ? (
                         <Link
-                          className="entity-link"
+                          className="entity-link relative z-10"
                           to={`/establishments/${submission.establishment_id}`}
                         >
                           {submission.establishment_name ?? "—"}

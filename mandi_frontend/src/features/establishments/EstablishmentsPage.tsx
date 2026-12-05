@@ -7,7 +7,16 @@ import {
 } from "@/features/establishments/registry";
 import { CreateButton } from "@/components/public/ActionButton";
 import { useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Search, SlidersHorizontal, Tags } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronDown,
+  FilterX,
+  Search,
+  SlidersHorizontal,
+  Tags,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
@@ -15,6 +24,7 @@ import { Can } from "@/components/Can";
 import { PageSection } from "@/components/PageSection";
 import { AppDialog } from "@/components/public/AppDialog";
 import { Select } from "@/components/ui/custom/Select";
+import { DataTableColumnSettings } from "@/components/ui/data-table-column-settings";
 import AppTable from "@/components/public/AppTable";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
@@ -40,6 +50,16 @@ type DistrictFilterOption = {
   province_name_local: string;
 };
 
+const DEFAULT_COLUMNS = [
+  "name",
+  "kind",
+  "province",
+  "district",
+  "inspection_count",
+  "last_inspection_at",
+] as const;
+type EstablishmentColumn = (typeof DEFAULT_COLUMNS)[number];
+
 export default function EstablishmentsPage() {
   const { t } = useTranslation();
   const establishmentKinds = useEstablishmentKinds();
@@ -54,18 +74,24 @@ export default function EstablishmentsPage() {
   const district = params.get("district") ?? "";
   const ordering = params.get("ordering") ?? "";
   const [advanced, setAdvanced] = useState(Boolean(province || district));
+  const [visibleColumns, setVisibleColumns] = useState<EstablishmentColumn[]>([...DEFAULT_COLUMNS]);
   const [pageSize, setPageSize] = useTablePageSize();
   const [open, setOpen] = useState(false);
   const [typesOpen, setTypesOpen] = useState(false);
-  const data = useApiQuery<Page<Establishment>>(["establishments"], "/establishments/", {
-    search: debouncedSearch,
-    kind,
-    province,
-    district,
-    ordering,
-    page,
-    page_size: pageSize,
-  }, { keepPreviousData: true });
+  const data = useApiQuery<Page<Establishment>>(
+    ["establishments"],
+    "/establishments/",
+    {
+      search: debouncedSearch,
+      kind,
+      province,
+      district,
+      ordering,
+      page,
+      page_size: pageSize,
+    },
+    { keepPreviousData: true },
+  );
 
   const districtOptions = useApiQuery<DistrictFilterOption[]>(
     ["establishment-district-options"],
@@ -75,6 +101,18 @@ export default function EstablishmentsPage() {
   );
   const advancedCount = [province, district].filter(Boolean).length;
   const hasFilters = Boolean(search || kind || province || district);
+  const columnOptions = [
+    { key: "name", label: t("Name") },
+    { key: "kind", label: t("Type") },
+    { key: "province", label: t("Province") },
+    { key: "district", label: t("District") },
+    { key: "inspection_count", label: t("Total inspections") },
+    { key: "last_inspection_at", label: t("Last inspection") },
+  ] as const;
+  const displayedColumns = visibleColumns.flatMap((key) => {
+    const column = columnOptions.find((item) => item.key === key);
+    return column ? [column] : [];
+  });
 
   const rows = data.data?.results ?? [];
   const count = data.data?.count ?? 0;
@@ -84,13 +122,17 @@ export default function EstablishmentsPage() {
     const descending = ordering === `-${field}`;
     const SortIcon = active ? (descending ? ArrowDown : ArrowUp) : ArrowUpDown;
     return (
-      <TableHead aria-sort={active ? (descending ? "descending" : "ascending") : "none"}>
+      <TableHead
+        key={field}
+        aria-sort={active ? (descending ? "descending" : "ascending") : "none"}
+      >
         <button
           type="button"
           className="focus-visible:ring-ring flex items-center gap-1 rounded-sm py-2 text-start focus-visible:ring-2 focus-visible:outline-none"
           onClick={() => update({ ordering: active && !descending ? `-${field}` : field })}
         >
-          {t(label)} <SortIcon className={active ? "size-3" : "size-3 opacity-40"} aria-hidden="true" />
+          {label}{" "}
+          <SortIcon className={active ? "size-3" : "size-3 opacity-40"} aria-hidden="true" />
         </button>
       </TableHead>
     );
@@ -118,59 +160,68 @@ export default function EstablishmentsPage() {
         }
       >
         <div className="space-y-4">
-          <div className="space-y-4 rounded-lg border p-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-0 flex-1 basis-60">
-              <Search className="text-muted-foreground absolute start-3 top-1/2 size-4 -translate-y-1/2" />
-              <Input
-                className="ps-9"
-                value={search}
-                onChange={(event) => {
-                  update({ search: event.target.value }, true, true);
+          <div className="bg-card space-y-4 rounded-lg border p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative min-w-0 flex-1 basis-60">
+                <Search className="text-muted-foreground absolute start-3 top-1/2 size-4 -translate-y-1/2" />
+                <Input
+                  className="ps-9"
+                  value={search}
+                  onChange={(event) => {
+                    update({ search: event.target.value }, true, true);
+                  }}
+                  aria-label={t("Search establishments")}
+                  placeholder={t("Search establishments")}
+                />
+              </div>
+              <Select
+                placeholder={t("All types")}
+                value={kind || "__all__"}
+                onChange={(value) => {
+                  update({ kind: value === "__all__" ? "" : String(value) });
                 }}
-                aria-label={t("Search establishments")}
-                placeholder={t("Search establishments")}
+                options={[
+                  { value: "__all__", label: t("All types") },
+                  ...establishmentKinds.map((value) => ({
+                    value,
+                    label: t(establishmentKindPluralLabel(value)),
+                  })),
+                ]}
               />
-            </div>
-            <Select
-              placeholder={t("All types")}
-              value={kind || "__all__"}
-              onChange={(value) => {
-                update({ kind: value === "__all__" ? "" : String(value) });
-              }}
-              options={[
-                { value: "__all__", label: t("All types") },
-                ...establishmentKinds.map((value) => ({
-                  value,
-                  label: t(establishmentKindPluralLabel(value)),
-                })),
-              ]}
-            />
-            <Button
-              variant="outline"
-              aria-expanded={advanced}
-              aria-controls="establishment-advanced-filters"
-              onClick={() => setAdvanced((value) => !value)}
-            >
-              <SlidersHorizontal />
-              {t("Advanced filters")}
-              <span className={advancedCount ? "inline-block min-w-5" : "invisible inline-block min-w-5"}>({advancedCount})</span>
-              <ChevronDown
-                className={advanced ? "size-4 rotate-180 transition-transform" : "size-4 transition-transform"}
-              />
-            </Button>
               <Button
                 variant="ghost"
                 disabled={!hasFilters}
                 onClick={() => update({ search: "", kind: "", province: "", district: "" })}
               >
+                <FilterX aria-hidden="true" />
                 {t("Clear filters")}
               </Button>
-          </div>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label={t("Advanced filters")}
+                title={t("Advanced filters")}
+                aria-expanded={advanced}
+                aria-controls="establishment-advanced-filters"
+                onClick={() => setAdvanced((value) => !value)}
+              >
+                <SlidersHorizontal aria-hidden="true" />
+                <span className="sr-only">{t("Advanced filters")}</span>
+                {advancedCount > 0 && <span aria-hidden="true">{advancedCount}</span>}
+                <ChevronDown
+                  aria-hidden="true"
+                  className={
+                    advanced
+                      ? "size-4 rotate-180 transition-transform"
+                      : "size-4 transition-transform"
+                  }
+                />
+              </Button>
+            </div>
 
             <div
               id="establishment-advanced-filters"
-              className={advanced ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-3" : "hidden"}
+              className={advanced ? "grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-3" : "hidden"}
             >
               <div className="space-y-1.5">
                 <span className="text-muted-foreground block text-xs font-medium">
@@ -201,7 +252,9 @@ export default function EstablishmentsPage() {
                   className="w-full"
                   value={district || "__all__"}
                   busy={districtOptions.isFetching}
-                  onChange={(value) => update({ district: value === "__all__" ? "" : String(value) })}
+                  onChange={(value) =>
+                    update({ district: value === "__all__" ? "" : String(value) })
+                  }
                   options={[
                     { value: "__all__", label: t("All districts") },
                     ...(districtOptions.data ?? []).map((item) => ({
@@ -213,6 +266,20 @@ export default function EstablishmentsPage() {
                   ]}
                 />
               </div>
+              <DataTableColumnSettings
+                columns={columnOptions}
+                visibleColumns={visibleColumns}
+                onChange={setVisibleColumns}
+                onReset={() => setVisibleColumns([...DEFAULT_COLUMNS])}
+                labels={{
+                  button: t("Columns"),
+                  title: t("Choose columns"),
+                  reset: t("Show all columns"),
+                  moveUp: t("Move column up"),
+                  moveDown: t("Move column down"),
+                }}
+                idPrefix="establishment-column"
+              />
             </div>
           </div>
 
@@ -237,44 +304,91 @@ export default function EstablishmentsPage() {
             >
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t("Name")}</TableHead>
-                  <TableHead>{t("Type")}</TableHead>
-                  <TableHead>{t("Province")}</TableHead>
-                  <TableHead>{t("District")}</TableHead>
-                  {sortHeader("inspection_count", "Total inspections")}
-                  {sortHeader("last_inspection_at", "Last inspection")}
+                  {displayedColumns.map(({ key, label }) =>
+                    key === "inspection_count" || key === "last_inspection_at" ? (
+                      sortHeader(key, label)
+                    ) : (
+                      <TableHead key={key}>{label}</TableHead>
+                    ),
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((establishment) => (
-                  <TableRow key={establishment.id}>
-                    <TableCell>
-                      <Link className="entity-link" to={`/establishments/${establishment.id}`}>
-                        {establishment.name}
-                      </Link>
-                    </TableCell>
-                    <TableCell>{t(establishmentKindPluralLabel(establishment.kind))}</TableCell>
-                    <TableCell>
-                      {locationName(
-                        establishment.province_name,
-                        establishment.province_name_local,
-                      ) || "—"}
-                    </TableCell>
-                    <TableCell>
-                      {districtName(
-                        establishment.district_name,
-                        establishment.district_name_local,
-                      ) || "—"}
-                    </TableCell>
-                    <TableCell>{(establishment.inspection_count ?? 0).toLocaleString()}</TableCell>
-                    <TableCell>
-                      <SystemDateTime value={establishment.last_inspection_at ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kabul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(establishment.last_inspection_at)) : null} />
-                    </TableCell>
+                  <TableRow
+                    key={establishment.id}
+                    className="hover:bg-muted/50 relative cursor-pointer"
+                  >
+                    {displayedColumns.map(({ key }) => {
+                      switch (key) {
+                        case "name":
+                          return (
+                            <TableCell key={key}>
+                              <Link
+                                className="entity-link focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
+                                to={`/establishments/${establishment.id}`}
+                              >
+                                {establishment.name}
+                              </Link>
+                            </TableCell>
+                          );
+                        case "kind":
+                          return (
+                            <TableCell key={key}>
+                              {t(establishmentKindPluralLabel(establishment.kind))}
+                            </TableCell>
+                          );
+                        case "province":
+                          return (
+                            <TableCell key={key}>
+                              {locationName(
+                                establishment.province_name,
+                                establishment.province_name_local,
+                              ) || "—"}
+                            </TableCell>
+                          );
+                        case "district":
+                          return (
+                            <TableCell key={key}>
+                              {districtName(
+                                establishment.district_name,
+                                establishment.district_name_local,
+                              ) || "—"}
+                            </TableCell>
+                          );
+                        case "inspection_count":
+                          return (
+                            <TableCell key={key}>
+                              {(establishment.inspection_count ?? 0).toLocaleString()}
+                            </TableCell>
+                          );
+                        case "last_inspection_at":
+                          return (
+                            <TableCell key={key}>
+                              <SystemDateTime
+                                value={
+                                  establishment.last_inspection_at
+                                    ? new Intl.DateTimeFormat("en-CA", {
+                                        timeZone: "Asia/Kabul",
+                                        year: "numeric",
+                                        month: "2-digit",
+                                        day: "2-digit",
+                                      }).format(new Date(establishment.last_inspection_at))
+                                    : null
+                                }
+                              />
+                            </TableCell>
+                          );
+                      }
+                    })}
                   </TableRow>
                 ))}
                 {rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
+                    <TableCell
+                      colSpan={displayedColumns.length}
+                      className="text-muted-foreground py-8 text-center"
+                    >
                       {t("No records found.")}
                     </TableCell>
                   </TableRow>

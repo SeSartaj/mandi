@@ -1,7 +1,7 @@
 import SourceDetails, { DeferredMap, type SourceDetail } from "./SourceDetails";
 import RegistryOwnership from "@/features/establishments/RegistryOwnership";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Boxes, Building2, ExternalLink, Factory, Fingerprint, Hospital, Link2, Pencil, Pill, Printer, RefreshCw, Ship, Stethoscope, type LucideIcon } from "lucide-react";
+import { Archive, Boxes, Building2, ClipboardList, ExternalLink, Factory, FileCheck2, Fingerprint, Hospital, Link2, Pencil, Pill, Printer, RefreshCw, Ship, Stethoscope, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -133,6 +133,15 @@ export default function EstablishmentDetailPage() {
     },
   );
   const surveyLink = data.data?.source_links.find((link) => link.source === "survey");
+  const archiveLink = data.data?.source_links.find((link) => link.source === "archive");
+  const archive = useApiQuery<SourceDetail>(
+    ["archive-profile", id],
+    `/establishments/${id}/sources/archive/`,
+    {},
+    {
+      enabled: Boolean(archiveLink) && permissions.includes("establishments.view_sourcelink"),
+    },
+  );
   const survey = useApiQuery<SourceDetail>(
     ["survey-profile", id],
     `/establishments/${id}/sources/survey/`,
@@ -201,6 +210,7 @@ export default function EstablishmentDetailPage() {
   const profileSubtitle = `${t(choiceLabel(establishment.kind))} · ${profileAddress}`;
   const availableTabs = ["overview", "checklists"];
   if (licensingLink && permissions.includes("establishments.view_sourcelink")) availableTabs.push("licensing");
+  if (archiveLink && permissions.includes("establishments.view_sourcelink")) availableTabs.push("archive");
   if (surveyLink && permissions.includes("establishments.view_sourcelink")) availableTabs.push("survey");
   const requestedTab = searchParams.get("tab") ?? "overview";
   const activeTab = availableTabs.includes(requestedTab) ? requestedTab : "overview";
@@ -267,11 +277,11 @@ export default function EstablishmentDetailPage() {
         />
       </div>
 
-      {establishment.source_links.some((link) => link.is_primary && Boolean(link.details.location_review)) && (
+      {/* {establishment.source_links.some((link) => link.is_primary && Boolean(link.details.location_review)) && (
         <p role="status" className="rounded-lg border p-3 text-sm text-muted-foreground">
           {t("Location mapping needs review. Source location text is retained; catalog locations require administrator review.")}
         </p>
-      )}
+      )} */}
 
       <Tabs
         value={activeTab}
@@ -286,10 +296,22 @@ export default function EstablishmentDetailPage() {
         <TabsList className="h-auto flex-wrap print:hidden">
           <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
           {licensingLink && permissions.includes("establishments.view_sourcelink") && (
-            <TabsTrigger value="licensing">{t("Licensing")}</TabsTrigger>
+            <TabsTrigger value="licensing" className="gap-1.5">
+              <FileCheck2 className="size-4" aria-hidden="true" />
+              {t("Licensing")}
+            </TabsTrigger>
+          )}
+          {archiveLink && permissions.includes("establishments.view_sourcelink") && (
+            <TabsTrigger value="archive" className="gap-1.5">
+              <Archive className="size-4" aria-hidden="true" />
+              {t("Archive")}
+            </TabsTrigger>
           )}
           {surveyLink && permissions.includes("establishments.view_sourcelink") && (
-            <TabsTrigger value="survey">{t("Survey")}</TabsTrigger>
+            <TabsTrigger value="survey" className="gap-1.5">
+              <ClipboardList className="size-4" aria-hidden="true" />
+              {t("Survey")}
+            </TabsTrigger>
           )}
           <TabsTrigger value="checklists">
             {t("Checklists")}
@@ -340,6 +362,34 @@ export default function EstablishmentDetailPage() {
                   showLocationMap={false}
                   excludeSections={["Location"]}
                 />
+              ) : null}
+            </PageSection>
+          </TabsContent>
+        )}
+
+        {archiveLink && permissions.includes("establishments.view_sourcelink") && (
+          <TabsContent value="archive" className="space-y-6">
+            <PageSection
+              title={t("Archive details")}
+              description={t("These details are supplied by the linked Licensing record.")}
+              actions={
+                <Link
+                  className="text-link print:hidden"
+                  to={`/establishments/${establishment.id}/sources/archive`}
+                >
+                  {t("Open full profile")}
+                </Link>
+              }
+            >
+              {archive.isPending ? (
+                <AppLoader label={t("Loading Archive details…")} className="py-8" />
+              ) : archive.error ? (
+                <AppErrorState
+                  message={errorMessage(archive.error)}
+                  onRetry={() => archive.refetch()}
+                />
+              ) : archive.data ? (
+                <SourceDetails data={archive.data} stacked showLocationMap={false} />
               ) : null}
             </PageSection>
           </TabsContent>
@@ -458,9 +508,12 @@ export default function EstablishmentDetailPage() {
                       </TableHeader>
                       <TableBody>
                         {group.submissions.map((submission) => (
-                          <TableRow key={submission.id}>
+                          <TableRow key={submission.id} className="relative cursor-pointer hover:bg-muted/50">
                             <TableCell>
-                              <Link className="entity-link" to={`/submissions/${submission.id}`}>
+                              <Link
+                                className="entity-link after:absolute after:inset-0"
+                                to={`/submissions/${submission.id}`}
+                              >
                                 <SystemDateTime value={submission.submitted_at} includeTime />
                               </Link>
                             </TableCell>
@@ -475,7 +528,7 @@ export default function EstablishmentDetailPage() {
                               <ScoreBadge percent={submission.scores?.percent} />
                             </TableCell>
                             <TableCell className="print:hidden">
-                              <div className="inline-actions">
+                              <div className="inline-actions relative z-10">
                                 <Button
                                   size="sm"
                                   variant="outline"

@@ -115,19 +115,23 @@ class DashboardEmployeeActivity(APIView):
             request.user,
             CollectorGrant.objects.filter(active=True),
             "deployment__checklist_id",
-        ).select_related("user", "deployment")
+        ).values_list("deployment_id", "remote_id", "user_id")
         grant_owners = {
-            (grant.deployment_id, grant.remote_id): grant.user_id for grant in grants
+            (deployment_id, remote_id): user_id for deployment_id, remote_id, user_id in grants
         }
         employee_submission_counts = {user.pk: 0 for user in users}
-        for item in collection.submissions(request.user).values("deployment_id", "data"):
-            data = item["data"] or {}
-            submitted_by = data.get("_submitted_by") if isinstance(data, dict) else None
+        activity = (
+            collection.submissions(request.user).order_by()
+            .values("deployment_id", "data___submitted_by")
+            .annotate(total=Count("pk"))
+        )
+        for item in activity:
+            submitted_by = item["data___submitted_by"]
             if submitted_by is None:
                 continue
             owner_id = grant_owners.get((item["deployment_id"], str(submitted_by)))
             if owner_id in employee_submission_counts:
-                employee_submission_counts[owner_id] += 1
+                employee_submission_counts[owner_id] += item["total"]
         return Response(
             [
                 {

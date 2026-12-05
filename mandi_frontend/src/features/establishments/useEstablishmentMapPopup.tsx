@@ -6,6 +6,9 @@ import { Popup } from "maplibre-gl";
 import {
   Boxes,
   Building2,
+  ClipboardList,
+  Database,
+  FileCheck2,
   Factory,
   Hospital,
   Pill,
@@ -43,6 +46,7 @@ export type EstablishmentPopupItem = {
   owner_name?: AddressFieldValue;
   owner_phone?: AddressFieldValue;
   href?: string;
+  systems?: string[];
 };
 
 export type MapEstablishment = EstablishmentPopupItem & {
@@ -59,6 +63,11 @@ const typeIcons: Record<string, LucideIcon> = {
   factory: Factory,
   hospital: Hospital,
   clinic: Stethoscope,
+};
+
+const systemIcons: Record<string, LucideIcon> = {
+  licensing: FileCheck2,
+  survey: ClipboardList,
 };
 
 export function useEstablishmentMapPopup() {
@@ -127,6 +136,24 @@ export function useEstablishmentMapPopup() {
                 <p dir="auto" className="text-[11px] leading-4 font-medium text-slate-500">
                   {kindLabel}
                 </p>
+              ) : null}
+              {item.systems?.length ? (
+                <div className="mt-1 flex items-center gap-1.5">
+                  {item.systems.map((system) => {
+                    const SystemIcon = systemIcons[system] ?? Database;
+                    const label = t(system[0].toUpperCase() + system.slice(1));
+                    return (
+                      <span
+                        key={system}
+                        title={label}
+                        aria-label={label}
+                        className="inline-flex size-5 items-center justify-center rounded-full bg-slate-100 text-slate-600"
+                      >
+                        <SystemIcon className="size-3" aria-hidden="true" />
+                      </span>
+                    );
+                  })}
+                </div>
               ) : null}
             </div>
             {areaLabel && (

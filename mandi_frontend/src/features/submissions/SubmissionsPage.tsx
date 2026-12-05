@@ -300,15 +300,13 @@ export default function SubmissionsPage() {
       }
       case "__submitted":
         return (
-          <Link className="entity-link" to={`/submissions/${submission.id}`}>
-            <SystemDateTime value={submission.submitted_at} includeTime />
-          </Link>
+          <SystemDateTime value={submission.submitted_at} includeTime />
         );
       case "__submitter":
         return submission.submitted_by || "—";
       case "__establishment":
         return submission.establishment_id ? (
-          <Link className="entity-link" to={`/establishments/${submission.establishment_id}`}>
+          <Link className="entity-link relative z-10" to={`/establishments/${submission.establishment_id}`}>
             {submission.establishment_name ?? "—"}
           </Link>
         ) : (
@@ -695,17 +693,33 @@ export default function SubmissionsPage() {
               </TableHeader>
               <TableBody>
                 {rows.map((submission) => (
-                  <TableRow key={submission.id}>
-                    {columns.map((key) =>
+                  <TableRow key={submission.id} className="relative cursor-pointer hover:bg-muted/50">
+                    {columns.map((key, index) =>
                       key.startsWith("q:") ? (
                         <TableCell
                           key={key}
                           className="max-w-[240px] align-top break-words whitespace-normal"
                         >
+                          {index === 0 ? (
+                            <Link
+                              aria-label={`${t("Submission")} ${submission.id}`}
+                              className="after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-primary focus-visible:after:ring-inset"
+                              to={`/submissions/${submission.id}`}
+                            />
+                          ) : null}
                           {questionValue(submission, answerName(key))}
                         </TableCell>
                       ) : (
-                        <TableCell key={key}>{baseCell(key as BaseColumn, submission)}</TableCell>
+                        <TableCell key={key}>
+                          {index === 0 ? (
+                            <Link
+                              aria-label={`${t("Submission")} ${submission.id}`}
+                              className="after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-primary focus-visible:after:ring-inset"
+                              to={`/submissions/${submission.id}`}
+                            />
+                          ) : null}
+                          {baseCell(key as BaseColumn, submission)}
+                        </TableCell>
                       ),
                     )}
                   </TableRow>

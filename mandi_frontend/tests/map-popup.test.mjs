@@ -60,6 +60,14 @@ test('shared popup reopens with content and releases roots after closing',async(
  popup.close(); await flush(); assert.equal(roots.at(-1).unmounted,true);
 });
 
+test('popup shows accessible icons for linked systems',()=>{
+ const popup=useEstablishmentMapPopup()({name:'Linked record',kind:'pharmacy',systems:['licensing','survey']}).open();
+ const html=popup.content.innerHTML;
+ assert.match(html,/aria-label="Licensing"/);
+ assert.match(html,/aria-label="Survey"/);
+ popup.close();
+});
+
 test('shared popup localizes structured addresses, retains area, and escapes record data',async()=>{
  await i18next.changeLanguage('fa');
  const popup=useEstablishmentMapPopup()({name:'<img src=x onerror=alert(1)>',kind:'clinic',province:'Kabul',province_local:'کابل',village:{name_en:'Village',name_fa:'قریه'},area:120,landmark:{name_en:'Market',name_fa:'بازار'}}).open();

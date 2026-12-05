@@ -43,13 +43,16 @@ function setup() {
   const controller=createEstablishmentMarkers(map,error=>{if(error)errors.push(error);});
   return {controller,map,errors,buildPopup,movements};
 }
+function clickMarker(marker) {
+  marker.element.click({stopPropagation(){}});
+}
 const area={id:'grid:1:2',count:31234,longitude:69.2,latitude:34.5,west:69.1,south:34.4,east:69.3,north:34.6};
 
 test('point markers deduplicate records, preserve unchanged popups and clean up filtered points',()=>{
   const s=setup();
   s.controller.setRows([row,row],s.buildPopup);
   assert.equal(Marker.instances.length,1);
-  const marker=Marker.instances[0]; marker.popup.open();
+  const marker=Marker.instances[0]; clickMarker(marker);
   s.controller.setRows([{...row}],s.buildPopup);
   assert.equal(Marker.instances.length,1);
   assert.equal(marker.removed,undefined);
@@ -66,11 +69,13 @@ test('area markers display complete server counts and zoom using the latest boun
   const marker=Marker.instances[0];
   assert.equal(marker.element.textContent,'31234');
   assert.equal(marker.element.attributes['aria-label'],'31234');
+  assert.equal(marker.element.style.fontSize,'9.6px');
   marker.element.click({stopPropagation(){}});
   assert.deepEqual(s.movements,[{bounds:[[69.1,34.4],[69.3,34.6]],padding:64,maxZoom:22}]);
   s.controller.setRows([],s.buildPopup,undefined,[{...area,count:7,west:69.15,longitude:69.25}]);
   assert.equal(Marker.instances.length,1);
   assert.equal(marker.element.textContent,'7');
+  assert.equal(marker.element.style.fontSize,'13px');
   assert.deepEqual(marker.coordinates,[69.25,34.5]);
   marker.element.click({stopPropagation(){}});
   assert.equal(s.movements[1].bounds[0][0],69.15);
@@ -157,7 +162,7 @@ test('focused search markers retain surrounding pins and respect explicit popup 
   s.controller.setRows([row,other],s.buildPopup);
   assert.equal(Marker.instances.length,2);
   assert.equal(selected.element.attributes['data-selected'],'false');
-  nearby.popup.open();
+  clickMarker(nearby);
   assert.equal(nearby.element.attributes['data-selected'],'true');
   s.controller.setRows([row,other],s.buildPopup);
   assert.equal(nearby.popup.isOpen(),true);
@@ -174,11 +179,49 @@ test('refreshed popup details keep an open selection and errors can recover',()=
   s.controller.setRows([{...row,address:'Updated address'}],s.buildPopup,'a');
   assert.equal(original.removed,true);
   assert.equal(Marker.instances[1].popup.isOpen(),true);
-  s.controller.setRows([row],()=>{throw new Error('popup unavailable');});
+  s.controller.setRows([row],()=>{throw new Error('popup unavailable');},'a');
   assert.equal(s.errors.length,1);
   s.controller.setRows([row],s.buildPopup);
-  assert.equal(Marker.instances.length,3);
+  assert.equal(Marker.instances.length,4);
+  clickMarker(Marker.instances[3]);
+  assert.equal(Marker.instances[3].popup.isOpen(),true);
   s.controller.remove();
   s.controller.setRows([row],s.buildPopup);
-  assert.equal(Marker.instances.length,3);
+  assert.equal(Marker.instances.length,4);
+});
+
+test('thousands of pins defer popup work until activation and reuse opened popups',()=>{
+  const s=setup();
+  let built=0;
+  const buildPopup=()=>{built++;return s.buildPopup();};
+  s.controller.setRows(Array.from({length:2500},(_,index)=>({...row,id:String(index)})),buildPopup);
+  assert.equal(Marker.instances.length,2500);
+  assert.equal(built,0);
+  const first=Marker.instances[0], second=Marker.instances[1];
+  clickMarker(first);
+  assert.equal(built,1);
+  assert.equal(first.popup.isOpen(),true);
+  clickMarker(second);
+  assert.equal(built,2);
+  assert.equal(first.popup.isOpen(),false);
+  clickMarker(first);
+  assert.equal(built,2);
+  assert.equal(second.popup.isOpen(),false);
+  s.controller.remove();
+  clickMarker(first);
+  assert.equal(built,2);
+});
+
+test('cluster text shrinks with larger counts and restores size for smaller counts',()=>{
+  const s=setup();
+  for (const count of [9,99,999,9999,99999,999999,9999999,9]) {
+    s.controller.setRows([],s.buildPopup,undefined,[{...area,count}]);
+    const element=Marker.instances[0].element;
+    assert.equal(element.textContent,String(count));
+    const size=parseFloat(element.style.fontSize);
+    assert.ok(size * String(count).length <= 48);
+    if(count===9) assert.equal(size,13);
+  }
+  assert.equal(Marker.instances.length,1);
+  s.controller.remove();
 });

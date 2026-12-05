@@ -54,7 +54,7 @@ export type MapCluster = {
   north: number;
 };
 
-type PointEntry = { marker: Marker; row: MapEstablishment };
+type PointEntry = { marker: Marker; row: MapEstablishment; togglePopup: () => void };
 type ClusterEntry = { marker: Marker; cluster: MapCluster };
 const MAX_MAP_ZOOM = 22;
 
@@ -90,7 +90,11 @@ export function createEstablishmentMarkers(map: MapLibreMap, onError: (error: un
         const rowsById = new Map(rows.map((row) => [row.id, row]));
         for (const [id, entry] of points) {
           const nextRow = rowsById.get(id);
-          if (!nextRow || popupChanged || JSON.stringify(entry.row) !== JSON.stringify(nextRow)) {
+          if (
+            !nextRow ||
+            popupChanged ||
+            (entry.row !== nextRow && JSON.stringify(entry.row) !== JSON.stringify(nextRow))
+          ) {
             if (nextRow && activeId === id && activePopup?.isOpen()) openId ??= id;
             entry.marker.remove();
             points.delete(id);
@@ -98,29 +102,47 @@ export function createEstablishmentMarkers(map: MapLibreMap, onError: (error: un
         }
         for (const row of rows) {
           if (points.has(row.id)) continue;
-          const popup = buildPopup(row);
-          popup.on("open", () => {
-            if (activePopup !== popup) activePopup?.remove();
-            activePopup = popup;
-            activeId = row.id;
-            select();
-          });
-          popup.on("close", () => {
-            if (activePopup === popup) {
-              activePopup = null;
-              activeId = null;
-              select();
-            }
-          });
-          keepPopupInView(map, popup);
+          const element = createEstablishmentMarker(row.kind, row.name);
           const marker = new Marker({
-            element: createEstablishmentMarker(row.kind, row.name),
+            element,
             anchor: "bottom",
           })
-            .setPopup(popup)
             .setLngLat([row.longitude, row.latitude])
             .addTo(map);
-          points.set(row.id, { marker, row });
+          // Most pins are never opened. Defer popup objects, address formatting
+          // and content allocation until a click or a focused search result.
+          const togglePopup = () => {
+            if (disposed || points.get(row.id)?.marker !== marker) return;
+            if (!marker.getPopup()) {
+              const popup = buildPopup(row);
+              popup.on("open", () => {
+                if (activePopup !== popup) activePopup?.remove();
+                activePopup = popup;
+                activeId = row.id;
+                select();
+              });
+              popup.on("close", () => {
+                if (activePopup === popup) {
+                  activePopup = null;
+                  activeId = null;
+                  select();
+                }
+              });
+              keepPopupInView(map, popup);
+              marker.setPopup(popup);
+            }
+            marker.togglePopup();
+          };
+          element.addEventListener("click", (event) => {
+            event.stopPropagation();
+            try {
+              togglePopup();
+              onError(null);
+            } catch (error) {
+              onError(error);
+            }
+          });
+          points.set(row.id, { marker, row, togglePopup });
         }
 
         const areaIds = new Set(areas.map((area) => area.id));
@@ -172,10 +194,13 @@ export function createEstablishmentMarkers(map: MapLibreMap, onError: (error: un
           // Keep the full number: abbreviated labels obscure whether totals agree.
           element.textContent = String(area.count);
           element.setAttribute("aria-label", String(area.count));
+          // Fit the complete count inside a fixed circle without layout reads.
+          const digits = String(area.count).length;
+          element.style.fontSize = `${Math.min(13, 48 / digits)}px`;
         }
         if (openId) {
-          const marker = points.get(openId)?.marker;
-          if (marker && !marker.getPopup()?.isOpen()) marker.togglePopup();
+          const entry = points.get(openId);
+          if (entry && !entry.marker.getPopup()?.isOpen()) entry.togglePopup();
         }
         select();
         onError(null);

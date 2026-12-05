@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { TrendingDown, TrendingUp } from "lucide-react";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import type { Submission } from "@/lib/api";
 import { comparisonColor, scorePercent, type ComparisonRow } from "./submission-comparison";
@@ -11,7 +12,7 @@ export default function SubmissionComparisonCharts({
   submissions: Submission[];
   rows: ComparisonRow[];
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const gradient = useId();
   const [activeId, setActiveId] = useState<number | null>(null);
   const active = submissions.find((submission) => submission.id === activeId);
@@ -47,6 +48,28 @@ export default function SubmissionComparisonCharts({
   const hasScores = points.some((point) => point.y !== null);
   const changed = rows.filter((row) => row.changed).length;
   const circumference = 2 * Math.PI * 54;
+  const sectionChange = (key: string) => {
+    if (submissions.length < 2) return null;
+    const first = scorePercent(
+      submissions[0].scores?.sections?.find((item) => item.key === key)?.percent,
+    );
+    const last = scorePercent(
+      submissions.at(-1)?.scores?.sections?.find((item) => item.key === key)?.percent,
+    );
+    if (first === null || last === null || first === last) return null;
+    if (first === 0) return { isUp: true, value: t("New score"), label: t("New score") };
+
+    const change = Math.round(((last - first) / first) * 1000) / 10;
+    if (change === 0) return null;
+    const formatted = Math.abs(change).toLocaleString(i18n.language, { maximumFractionDigits: 1 });
+    return {
+      isUp: change > 0,
+      value: `${formatted}%`,
+      label: t(change > 0 ? "Increase of {{value}}%" : "Decrease of {{value}}%", {
+        value: formatted,
+      }),
+    };
+  };
 
   return (
     <div className="space-y-5">
@@ -240,50 +263,66 @@ export default function SubmissionComparisonCharts({
         <div className="submission-comparison-chart-heading">
           <div>
             <h3>{t("Section comparison")}</h3>
-            <p>{t("Compare each section on the same 0–100% scale.")}</p>
+            <p>{t("Section score change from earliest to latest submission.")}</p>
           </div>
         </div>
         {sections.size ? (
           <div className="submission-comparison-sections">
-            {[...sections].map(([key, label]) => (
-              <div key={key} className="submission-comparison-section">
-                <h4 dir="auto">{label}</h4>
-                <div className="space-y-2">
-                  {submissions.map((submission, index) => {
-                    const section = submission.scores?.sections?.find((item) => item.key === key);
-                    const percent = scorePercent(section?.percent);
-                    return (
-                      <div key={submission.id} className="submission-comparison-section-row">
-                        <span
-                          className="submission-comparison-series-number"
-                          style={{ color: comparisonColor(index) }}
-                        >
-                          #{index + 1}
-                        </span>
-                        <div className="submission-comparison-bar-track" aria-hidden="true">
-                          {percent !== null && (
-                            <div
-                              style={{
-                                width: `${percent}%`,
-                                backgroundColor: comparisonColor(index),
-                              }}
-                            />
-                          )}
+            {[...sections].map(([key, label]) => {
+              const change = sectionChange(key);
+              const TrendIcon = change?.isUp ? TrendingUp : TrendingDown;
+              return (
+                <div key={key} className="submission-comparison-section">
+                  <div className="submission-comparison-section-heading">
+                    <h4 dir="auto">{label}</h4>
+                    {change && (
+                      <span
+                        className={`submission-comparison-change-badge ${change.isUp ? "is-up" : "is-down"}`}
+                        aria-label={change.label}
+                        title={change.label}
+                      >
+                        <TrendIcon className="size-3.5" aria-hidden="true" />
+                        {change.value}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {submissions.map((submission, index) => {
+                      const section = submission.scores?.sections?.find((item) => item.key === key);
+                      const percent = scorePercent(section?.percent);
+                      return (
+                        <div key={submission.id} className="submission-comparison-section-row">
+                          <span
+                            className="submission-comparison-series-number"
+                            style={{ color: comparisonColor(index) }}
+                          >
+                            #{index + 1}
+                          </span>
+                          <div className="submission-comparison-bar-track" aria-hidden="true">
+                            {percent !== null && (
+                              <div
+                                style={{
+                                  width: `${percent}%`,
+                                  backgroundColor: comparisonColor(index),
+                                }}
+                              />
+                            )}
+                          </div>
+                          <span className="submission-comparison-section-value">
+                            {percent === null ? <span className="muted">—</span> : `${percent}%`}
+                            <small>
+                              {section
+                                ? `${section.score}${section.max != null ? ` / ${section.max}` : ""}`
+                                : t("Not recorded")}
+                            </small>
+                          </span>
                         </div>
-                        <span className="submission-comparison-section-value">
-                          {percent === null ? <span className="muted">—</span> : `${percent}%`}
-                          <small>
-                            {section
-                              ? `${section.score}${section.max != null ? ` / ${section.max}` : ""}`
-                              : t("Not recorded")}
-                          </small>
-                        </span>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <p className="submission-comparison-no-data">

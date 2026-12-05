@@ -94,7 +94,7 @@ MAP_DETAIL_KEYS = (
 
 
 def linked_map_details(establishment_ids):
-    """Stored source-link details for the given establishments, Licensing first.
+    """Stored source-link details and linked systems for establishments.
 
     Licensing owns the establishment identity, so Survey only fills the keys
     Licensing does not provide. One lookup feeds every map popup.
@@ -102,25 +102,30 @@ def linked_map_details(establishment_ids):
     ids = [int(value) for value in establishment_ids]
     if not ids:
         return {}
-    links = SourceLink.objects.filter(
-        establishment_id__in=ids, source__in=["licensing", "survey"]
-    ).values_list("establishment_id", "source", "details")
-    details_by_id: dict[int, dict] = {}
-    for establishment_id, _source, details in sorted(
+    links = SourceLink.objects.filter(establishment_id__in=ids).values_list(
+        "establishment_id", "source", "details"
+    )
+    data_by_id: dict[int, dict] = {}
+    for establishment_id, source, details in sorted(
         links, key=lambda link: link[1] != "licensing"
     ):
-        if not isinstance(details, dict):
+        entry = data_by_id.setdefault(establishment_id, {"details": {}, "systems": set()})
+        entry["systems"].add(source)
+        if source not in {"licensing", "survey"} or not isinstance(details, dict):
             continue
-        merged = details_by_id.setdefault(establishment_id, {})
+        merged = entry["details"]
         for key, value in details.items():
             if key == "location" or value in (None, "", [], {}):
                 continue
             if merged.get(key) in (None, "", [], {}):
                 merged[key] = value
-    return details_by_id
+    return {
+        establishment_id: {"details": entry["details"], "systems": sorted(entry["systems"])}
+        for establishment_id, entry in data_by_id.items()
+    }
 
 
-def map_row(*, id, name, kind, address, latitude, longitude, details=None, **area):
+def map_row(*, id, name, kind, address, latitude, longitude, details=None, systems=None, **area):
     """A marker row; the popup binds to these keys on both maps."""
     details = details or {}
     return {
@@ -130,6 +135,7 @@ def map_row(*, id, name, kind, address, latitude, longitude, details=None, **are
         # right variant for the active locale.
         "name_en": details.get("name_en") or "",
         "kind": kind,
+        "systems": systems or [],
         "address": address,
         "latitude": latitude,
         "longitude": longitude,
@@ -194,7 +200,8 @@ class EstablishmentsMap(APIView):
                     "name",
                     "kind_id",
                     "address",
-                    "location",
+                    "latitude",
+                    "longitude",
                     "province__name",
                     "province__name_local",
                     "district__name",
@@ -216,13 +223,14 @@ class EstablishmentsMap(APIView):
                         name=row["name"],
                         kind=row["kind_id"],
                         address=row["address"],
-                        latitude=row["location"].y,
-                        longitude=row["location"].x,
+                        latitude=row["latitude"],
+                        longitude=row["longitude"],
                         province=row["province__name"],
                         province_local=row["province__name_local"],
                         district=row["district__name"],
                         district_local=row["district__name_local"],
-                        details=details_by_id.get(row["id"]),
+                        details=(details_by_id.get(row["id"]) or {}).get("details"),
+                        systems=(details_by_id.get(row["id"]) or {}).get("systems"),
                     )
                     for row in rows
                 ],
@@ -604,7 +612,8 @@ class NearbyEstablishments(APIView):
             "district__name",
             "district__name_local",
         ).iterator(chunk_size=500):
-            details = details_by_id.get(obj.pk) or {}
+            map_data = details_by_id.get(obj.pk) or {}
+            details = map_data.get("details") or {}
             row = map_row(
                 id=obj.pk,
                 name=obj.name,
@@ -617,6 +626,7 @@ class NearbyEstablishments(APIView):
                 district=obj.district.name if obj.district else details.get("district"),
                 district_local=obj.district.name_local if obj.district else "",
                 details=details,
+                systems=map_data.get("systems"),
             )
             row["distance_km"] = round(obj.distance.km, 3)
             rows.append(row)

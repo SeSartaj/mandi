@@ -103,6 +103,11 @@ class Establishment(BaseModel):
         ordering = ["name", "id"]
         indexes = [
             models.Index(fields=["kind", "province"]),
+            models.Index(
+                fields=["latitude", "longitude"],
+                condition=models.Q(location__isnull=False),
+                name="estab_viewport_idx",
+            ),
         ]
 
 

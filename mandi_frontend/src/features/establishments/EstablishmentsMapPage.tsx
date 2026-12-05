@@ -7,7 +7,14 @@ import {
   NavigationControl,
   ScaleControl,
 } from "maplibre-gl";
-import { Building2, Check, RotateCcw, SlidersHorizontal } from "lucide-react";
+import {
+  Building2,
+  CheckCheck,
+  ListX,
+  LoaderCircle,
+  RotateCcw,
+  SlidersHorizontal,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import EstablishmentsMapSearch from "./EstablishmentsMapSearch";
 import {
@@ -33,6 +40,7 @@ import { useEstablishmentMapPopup, type MapEstablishment } from "./useEstablishm
 import { errorMessage } from "@/lib/api";
 import { followMapTheme, getMapStyle } from "@/lib/map-theme";
 import { readMapView, saveMapView } from "@/lib/map-view";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import "@/lib/maplibre";
 
 const EMPTY_ROWS: MapEstablishment[] = [];
@@ -145,14 +153,16 @@ export default function EstablishmentsMapPage() {
   );
   // Search runs against the whole registry, not just the visible viewport.
   const searchTerm = search.trim();
+  const debouncedSearchTerm = useDebouncedValue(searchTerm);
+  const searchPending = searchTerm !== debouncedSearchTerm;
   const searchRequest = useApiQuery<SearchResults>(
     ["establishments-search"],
     "/establishments/",
-    { search: searchTerm, page_size: 8 },
-    { enabled: searchTerm.length >= MIN_SEARCH_LENGTH },
+    { search: debouncedSearchTerm, page_size: 8 },
+    { enabled: !searchPending && searchTerm.length >= MIN_SEARCH_LENGTH },
   );
   const searchResults = useMemo<MapEstablishment[]>(() => {
-    if (searchTerm.length < MIN_SEARCH_LENGTH) return EMPTY_ROWS;
+    if (searchPending || searchTerm.length < MIN_SEARCH_LENGTH) return EMPTY_ROWS;
     return (searchRequest.data?.results ?? [])
       .filter((row) => row.latitude !== null && row.longitude !== null)
       .filter((row) => !selectedKinds || selectedKinds.includes(row.kind))
@@ -168,7 +178,7 @@ export default function EstablishmentsMapPage() {
         latitude: row.latitude as number,
         longitude: row.longitude as number,
       }));
-  }, [searchRequest.data, searchTerm, selectedKinds]);
+  }, [searchRequest.data, searchTerm, searchPending, selectedKinds]);
 
   const syncViewport = useCallback((map: MapLibreMap) => {
     const next = roundedViewport(map);
@@ -289,7 +299,9 @@ export default function EstablishmentsMapPage() {
           <EstablishmentsMapSearch
             search={search}
             results={searchResults}
-            loading={searchTerm.length >= MIN_SEARCH_LENGTH && searchRequest.isFetching}
+            loading={
+              searchTerm.length >= MIN_SEARCH_LENGTH && (searchPending || searchRequest.isFetching)
+            }
             onSearchChange={(value) => {
               setSearch(value);
               setFocused(null);
@@ -326,8 +338,12 @@ export default function EstablishmentsMapPage() {
               <DropdownMenuLabel>{t("Establishment types")}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => setSelectedKinds(null)}>
-                <Check className="size-4" aria-hidden="true" />
-                {t("All types")}
+                <CheckCheck className="size-4" aria-hidden="true" />
+                {t("Select all")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setSelectedKinds([])}>
+                <ListX className="size-4" aria-hidden="true" />
+                {t("Clear all")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               {types.map((kind) => (
@@ -351,9 +367,10 @@ export default function EstablishmentsMapPage() {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        {data.isFetching && queryAllowed && (
-          <span className="establishments-map-loading" role="status">
-            {t("Loading map results…")}
+        {(!mapReady || !viewport || data.isFetching) && !data.error && !mapError && (
+          <span className="establishments-map-loading" role="status" aria-live="polite">
+            <LoaderCircle className="establishments-map-loading-spinner" aria-hidden="true" />
+            <span>{t("Loading map results…")}</span>
           </span>
         )}
         {queryAllowed &&
