@@ -288,12 +288,12 @@ class OdkProvider:
     def assign_scope(self, deployment, remote_id, user):
         from .odk_access_scope import _base, assign_collector_scope
         if not deployment.entity_list:
-            if user.restrict_establishment_access and not user.is_superuser:
+            if user.has_establishment_restrictions and not user.is_superuser:
                 raise CollectionError("This form does not use a protected establishment Entity List.")
             return
         metadata = request("GET", _base(deployment.project_id, deployment.entity_list)).json()
         if metadata.get("accessFilter") is None and not metadata.get("ownerOnly"):
-            if user.restrict_establishment_access and not user.is_superuser:
+            if user.has_establishment_restrictions and not user.is_superuser:
                 raise CollectionError("Configure Central Entity access before provisioning restricted users.")
             return
         assign_collector_scope(deployment.project_id, deployment.entity_list, remote_id, user)

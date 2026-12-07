@@ -63,12 +63,8 @@ class FormDeploymentAdmin(ReadOnlyAdmin):
 @admin.register(CollectionSubmission)
 class CollectionSubmissionAdmin(ReadOnlyAdmin):
     def get_queryset(self, request):
-        from apps.accounts.services import scope_checklists
-        return scope_checklists(
-            request.user,
-            super().get_queryset(request),
-            "deployment__checklist_id",
-        )
+        from .collection import submissions
+        return submissions(request.user)
 
     list_display = ("establishment", "deployment", "submitted_at", "submission_id")
     list_filter = ("deployment__provider", "deployment__checklist")

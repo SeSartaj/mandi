@@ -1,7 +1,26 @@
+import { ReviewStatusBadge } from "@/features/submissions/ReviewStatusBadge";
 import SourceDetails, { DeferredMap, type SourceDetail } from "./SourceDetails";
 import RegistryOwnership from "@/features/establishments/RegistryOwnership";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, Boxes, Building2, ClipboardList, ExternalLink, Factory, FileCheck2, Fingerprint, Hospital, Link2, Pencil, Pill, Printer, RefreshCw, Ship, Stethoscope, type LucideIcon } from "lucide-react";
+import {
+  Archive,
+  Boxes,
+  Building2,
+  ClipboardList,
+  ExternalLink,
+  Factory,
+  FileCheck2,
+  Fingerprint,
+  Hospital,
+  Link2,
+  Pencil,
+  Pill,
+  Printer,
+  RefreshCw,
+  Ship,
+  Stethoscope,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -22,7 +41,11 @@ import EstablishmentForm from "@/features/establishments/EstablishmentForm";
 import EstablishmentMappings from "@/features/establishments/EstablishmentMappings";
 import SubmissionComparison from "@/features/submissions/SubmissionComparison";
 import SubmissionActivity from "@/features/submissions/SubmissionActivity";
-import { formatAddress1, formatAddress2, type AddressFieldValue } from "@/features/establishments/address";
+import {
+  formatAddress1,
+  formatAddress2,
+  type AddressFieldValue,
+} from "@/features/establishments/address";
 import { useApiQuery } from "@/features/shared/api";
 import { choiceLabel } from "@/features/shared/labels";
 import type { Establishment, Submission, SubmissionGroup } from "@/lib/api";
@@ -202,16 +225,21 @@ export default function EstablishmentDetailPage() {
     house_number: addressValue("House number", "house_number"),
     neighborhood: addressValue("Neighborhood", "neighborhood"),
     landmark: addressValue("Landmark", "landmark"),
-    address: (locationField("Address") ?? storedAddress.address ?? establishment.address) as AddressFieldValue,
+    address: (locationField("Address") ??
+      storedAddress.address ??
+      establishment.address) as AddressFieldValue,
   };
   const address1 = formatAddress1(addressFields, i18n.language, t);
   const address2 = formatAddress2(addressFields, i18n.language);
   const profileAddress = [address1, address2].filter(Boolean).join(" · ") || "—";
   const profileSubtitle = `${t(choiceLabel(establishment.kind))} · ${profileAddress}`;
   const availableTabs = ["overview", "checklists"];
-  if (licensingLink && permissions.includes("establishments.view_sourcelink")) availableTabs.push("licensing");
-  if (archiveLink && permissions.includes("establishments.view_sourcelink")) availableTabs.push("archive");
-  if (surveyLink && permissions.includes("establishments.view_sourcelink")) availableTabs.push("survey");
+  if (licensingLink && permissions.includes("establishments.view_sourcelink"))
+    availableTabs.push("licensing");
+  if (archiveLink && permissions.includes("establishments.view_sourcelink"))
+    availableTabs.push("archive");
+  if (surveyLink && permissions.includes("establishments.view_sourcelink"))
+    availableTabs.push("survey");
   const requestedTab = searchParams.get("tab") ?? "overview";
   const activeTab = availableTabs.includes(requestedTab) ? requestedTab : "overview";
 
@@ -229,7 +257,10 @@ export default function EstablishmentDetailPage() {
           className="!py-0"
           title={
             <span className="flex items-center gap-2">
-              <EstablishmentIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <EstablishmentIcon
+                className="text-muted-foreground size-5 shrink-0"
+                aria-hidden="true"
+              />
               <span className="min-w-0">{establishment.name}</span>
             </span>
           }
@@ -459,7 +490,10 @@ export default function EstablishmentDetailPage() {
             ) : (
               <div className="space-y-8">
                 {(groups.data ?? []).map((group) => (
-                  <section key={group.checklist_id} className="space-y-3 border-b pb-6 last:border-b-0 last:pb-0">
+                  <section
+                    key={group.checklist_id}
+                    className="space-y-3 border-b pb-6 last:border-b-0 last:pb-0"
+                  >
                     <div className="flex flex-wrap items-end justify-between gap-2">
                       <div>
                         <h3 className="text-base font-semibold">
@@ -494,7 +528,9 @@ export default function EstablishmentDetailPage() {
                         </Link>
                       </div>
                     </div>
-                    <p className="text-muted-foreground text-xs font-medium">{t("Recent submissions")}</p>
+                    <p className="text-muted-foreground text-xs font-medium">
+                      {t("Recent submissions")}
+                    </p>
                     <AppTable className="min-w-[640px]">
                       <TableHeader>
                         <TableRow>
@@ -502,13 +538,17 @@ export default function EstablishmentDetailPage() {
                           <TableHead>{t("Submitted by")}</TableHead>
                           <TableHead>{t("Started")}</TableHead>
                           <TableHead>{t("Finished")}</TableHead>
+                          <TableHead>{t("Quality review")}</TableHead>
                           <TableHead>{t("Score")}</TableHead>
                           <TableHead className="print:hidden">{t("Action")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {group.submissions.map((submission) => (
-                          <TableRow key={submission.id} className="relative cursor-pointer hover:bg-muted/50">
+                          <TableRow
+                            key={submission.id}
+                            className="hover:bg-muted/50 relative cursor-pointer"
+                          >
                             <TableCell>
                               <Link
                                 className="entity-link after:absolute after:inset-0"
@@ -523,6 +563,9 @@ export default function EstablishmentDetailPage() {
                             </TableCell>
                             <TableCell>
                               <SystemDateTime value={submission.entry?.finished_at} includeTime />
+                            </TableCell>
+                            <TableCell>
+                              <ReviewStatusBadge status={submission.review.status} />
                             </TableCell>
                             <TableCell>
                               <ScoreBadge percent={submission.scores?.percent} />
@@ -606,6 +649,7 @@ export default function EstablishmentDetailPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("Section")}</TableHead>
+                      <TableHead>{t("Quality review")}</TableHead>
                       <TableHead>{t("Score")}</TableHead>
                       <TableHead>{t("Percentage")}</TableHead>
                     </TableRow>

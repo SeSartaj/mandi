@@ -195,5 +195,5 @@ def source_detail(actor, establishment_id, source, include_sensitive=None):
 
 def require_unrestricted_registry(actor):
     from rest_framework.exceptions import PermissionDenied
-    if actor.is_authenticated and not actor.is_superuser and actor.restrict_establishment_access:
+    if actor.is_authenticated and not actor.is_superuser and actor.has_establishment_restrictions:
         raise PermissionDenied("External registry access is unavailable with establishment restrictions.")

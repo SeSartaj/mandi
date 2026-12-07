@@ -91,6 +91,18 @@ class FormDeployment(models.Model):
 
 
 class CollectionSubmission(models.Model):
+    class ReviewStatus(models.TextChoices):
+        PENDING = "pending", "Pending review"
+        APPROVED = "approved", "Approved"
+        NEEDS_CORRECTION = "needs_correction", "Needs correction"
+        REJECTED = "rejected", "Rejected"
+
+    review_status = models.CharField(max_length=20, choices=ReviewStatus.choices, default=ReviewStatus.PENDING, db_index=True)
+    reviewed_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.PROTECT, related_name="reviewed_submissions")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_notes = models.TextField(blank=True)
+    review_revision = models.PositiveIntegerField(default=0)
+
     deployment = models.ForeignKey(
         FormDeployment, on_delete=models.PROTECT, related_name="submissions"
     )
@@ -110,12 +122,35 @@ class CollectionSubmission(models.Model):
 
     class Meta:
         ordering = ["-submitted_at", "-pk"]
+        permissions = [("review_collectionsubmission", "Can review submission quality")]
         constraints = [
             models.UniqueConstraint(
                 fields=["deployment", "submission_id"],
                 name="collection_submission_unique",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(review_status="pending", reviewed_by__isnull=True, reviewed_at__isnull=True, review_notes="")
+                    | models.Q(review_status__in=["approved", "needs_correction", "rejected"], reviewed_by__isnull=False, reviewed_at__isnull=False)
+                ),
+                name="submission_review_metadata_consistent",
             )
         ]
+
+
+class SubmissionReview(models.Model):
+    """Append-only review history, including automatic resets after data edits."""
+
+    submission = models.ForeignKey(CollectionSubmission, on_delete=models.PROTECT, related_name="reviews")
+    status = models.CharField(max_length=20, choices=CollectionSubmission.ReviewStatus.choices)
+    reviewer = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.PROTECT)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    revision = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ["-revision"]
+        constraints = [models.UniqueConstraint(fields=["submission", "revision"], name="submission_review_revision_unique")]
 
 
 class EntityBinding(models.Model):

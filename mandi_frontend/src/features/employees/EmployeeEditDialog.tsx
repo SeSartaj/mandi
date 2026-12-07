@@ -1,4 +1,7 @@
 import { useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
+import { Form } from "@/components/ui/form";
+import { PasswordInput } from "@/components/ui/custom/CustomInput";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
@@ -50,21 +53,31 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
   const [name, setName] = useState(employee.display_name);
   const [email, setEmail] = useState(employee.email);
   const [position, setPosition] = useState(employee.position);
-  const [password, setPassword] = useState("");
+  const passwordForm = useForm({ defaultValues: { password: "" } });
   const [active, setActive] = useState(employee.is_active);
   const [groups, setGroups] = useState(employee.groups);
   const [restricted, setRestricted] = useState(employee.restrict_checklist_access);
   const [allowed, setAllowed] = useState(employee.allowed_checklists);
   const { user } = useSession();
-  const [scopeRestricted, setScopeRestricted] = useState(employee.restrict_establishment_access);
+  const [provinceRestricted, setProvinceRestricted] = useState(employee.restrict_province_access);
+  const [typeRestricted, setTypeRestricted] = useState(employee.restrict_establishment_type_access);
   const [provinces, setProvinces] = useState(employee.allowed_provinces);
   const [types, setTypes] = useState(employee.allowed_establishment_types);
-  const options = useQuery({ queryKey: ["access-options"], queryFn: async () => (await api.get<{ provinces: { id: number; name: string; name_local: string }[]; types: { code: string; name: string }[] }>("/access-options/")).data, enabled: user.is_superuser });
+  const options = useQuery({
+    queryKey: ["access-options"],
+    queryFn: async () =>
+      (
+        await api.get<{
+          provinces: { id: number; name: string; name_local: string }[];
+          types: { code: string; name: string }[];
+        }>("/access-options/")
+      ).data,
+    enabled: user.is_superuser,
+  });
 
   const permissionGroups = useQuery({
     queryKey: ["permission-groups"],
-    queryFn: async () =>
-      (await api.get<PermissionGroup[]>("/permission-groups/")).data,
+    queryFn: async () => (await api.get<PermissionGroup[]>("/permission-groups/")).data,
   });
 
   const checklistGroups = useMemo(
@@ -76,6 +89,7 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
     mutationFn: async () => {
       const values: Record<string, unknown> = { display_name: name, position };
       if (email !== employee.email) values.email = email;
+      const password = passwordForm.getValues("password");
       if (password) values.password = password;
       if (active !== employee.is_active) values.is_active = active;
       if (JSON.stringify(groups) !== JSON.stringify(employee.groups)) values.group_ids = groups;
@@ -83,14 +97,20 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
         values.restrict_checklist_access = restricted;
       if (JSON.stringify(allowed) !== JSON.stringify(employee.allowed_checklists))
         values.checklist_ids = allowed;
-      if (scopeRestricted !== employee.restrict_establishment_access) values.restrict_establishment_access = scopeRestricted;
-      if (JSON.stringify(provinces) !== JSON.stringify(employee.allowed_provinces)) values.province_ids = provinces;
-      if (JSON.stringify(types) !== JSON.stringify(employee.allowed_establishment_types)) values.establishment_type_ids = types;
+      if (provinceRestricted !== employee.restrict_province_access)
+        values.restrict_province_access = provinceRestricted;
+      if (typeRestricted !== employee.restrict_establishment_type_access)
+        values.restrict_establishment_type_access = typeRestricted;
+      if (JSON.stringify(provinces) !== JSON.stringify(employee.allowed_provinces))
+        values.province_ids = provinces;
+      if (JSON.stringify(types) !== JSON.stringify(employee.allowed_establishment_types))
+        values.establishment_type_ids = types;
       return api.patch<EmployeeDetail>(`/employees/${employee.id}/`, values);
     },
     onSuccess: (response) => {
       notify.success(t("{{entity}} updated.", { entity: t("Employee") }));
       client.setQueryData(["employee", String(employee.id), {}], response.data);
+      client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
       client.invalidateQueries({ queryKey: ["employees"] });
       onClose();
     },
@@ -135,16 +155,16 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
               <span className="font-medium">{t("Position")}</span>
               <Input value={position} onChange={(event) => setPosition(event.target.value)} />
             </label>
-            <label className="space-y-1 text-sm sm:col-span-2">
-              <span className="font-medium">{t("New password")}</span>
-              <Input
-                type="password"
+            <Form {...passwordForm}>
+              <PasswordInput
+                form={passwordForm}
+                name="password"
+                label={t("New password")}
                 autoComplete="new-password"
                 placeholder={t("Leave blank to keep the current password")}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                containerClassName="sm:col-span-2"
               />
-            </label>
+            </Form>
           </div>
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div>
@@ -186,9 +206,7 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
                   />
                   <span>
                     <span className="block font-medium">{t(group.name)}</span>
-                    <span className="text-muted-foreground text-xs">
-                      {t("Role group")}
-                    </span>
+                    <span className="text-muted-foreground text-xs">{t("Role group")}</span>
                   </span>
                 </label>
               ))}
@@ -217,7 +235,7 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
               <div className="space-y-4">
                 {checklistGroups.map((group) => (
                   <div key={group.key} className="space-y-2">
-                    <p className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+                    <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
                       {group.name}
                     </p>
                     <div className="grid gap-2 sm:grid-cols-2">
@@ -250,26 +268,98 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
           )}
         </section>
 
-        {user.is_superuser && <section className="space-y-3 rounded-xl border p-4">
-          <div className="flex items-center justify-between gap-4">
-            <div><h3 className="font-semibold">{t("Establishment access")}</h3><p className="text-muted-foreground text-sm">{t("Limit access to selected provinces and establishment types.")}</p></div>
-            <Switch checked={scopeRestricted} onCheckedChange={setScopeRestricted} aria-label={t("Restrict establishment access")} />
-          </div>
-          {scopeRestricted && <>
-            {options.error && <AppErrorState message={errorMessage(options.error)} onRetry={() => options.refetch()} />}
-            <p className="text-sm font-medium">{t("Provinces")}</p>
-            <p className="text-muted-foreground text-xs">{t("Select at least one province. No selection grants no establishment access.")}</p>
-            <div className="grid max-h-48 gap-2 overflow-y-auto sm:grid-cols-3">{options.data?.provinces.map(p => <label key={p.id} className="flex gap-2 text-sm"><input type="checkbox" checked={provinces.includes(p.id)} onChange={() => setProvinces(toggle(provinces, p.id))} />{p.name_local || p.name}</label>)}</div>
-            <p className="text-sm font-medium">{t("Establishment types")}</p>
-            <p className="text-muted-foreground text-xs">{t("Leave all types unselected to allow every type in the selected provinces.")}</p>
-            <div className="grid gap-2 sm:grid-cols-3">{options.data?.types.map(item => <label key={item.code} className="flex gap-2 text-sm"><input type="checkbox" checked={types.includes(item.code)} onChange={() => setTypes(types.includes(item.code) ? types.filter(v => v !== item.code) : [...types, item.code])} />{t(item.name)}</label>)}</div>
-          </>}
-        </section>}
+        {user.is_superuser && (
+          <section className="space-y-4 rounded-xl border p-4">
+            <h3 className="font-semibold">{t("Establishment access")}</h3>
+            {options.isPending && <p className="text-muted-foreground text-sm">{t("Loading…")}</p>}
+            {options.error && (
+              <AppErrorState
+                message={errorMessage(options.error)}
+                onRetry={() => options.refetch()}
+              />
+            )}
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">{t("Restrict province access")}</p>
+                <p className="text-muted-foreground text-xs">
+                  {t("When disabled, all provinces are allowed.")}
+                </p>
+              </div>
+              <Switch
+                checked={provinceRestricted}
+                onCheckedChange={setProvinceRestricted}
+                aria-label={t("Restrict province access")}
+              />
+            </div>
+            {provinceRestricted && (
+              <div className="space-y-2">
+                <p className="text-muted-foreground text-xs">
+                  {t("Select at least one province. No selection grants no establishment access.")}
+                </p>
+                <div className="grid max-h-48 gap-2 overflow-y-auto sm:grid-cols-3">
+                  {options.data?.provinces.map((p) => (
+                    <label key={p.id} className="flex gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={provinces.includes(p.id)}
+                        onChange={() => setProvinces(toggle(provinces, p.id))}
+                      />
+                      {p.name_local || p.name}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-4 border-t pt-4">
+              <div>
+                <p className="text-sm font-medium">{t("Restrict establishment type access")}</p>
+                <p className="text-muted-foreground text-xs">
+                  {t("When disabled, all establishment types are allowed.")}
+                </p>
+              </div>
+              <Switch
+                checked={typeRestricted}
+                onCheckedChange={setTypeRestricted}
+                aria-label={t("Restrict establishment type access")}
+              />
+            </div>
+            {typeRestricted && (
+              <div className="space-y-2">
+                <p className="text-muted-foreground text-xs">
+                  {t("Select at least one type. No selection grants no establishment access.")}
+                </p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {options.data?.types.map((item) => (
+                    <label key={item.code} className="flex gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={types.includes(item.code)}
+                        onChange={() =>
+                          setTypes(
+                            types.includes(item.code)
+                              ? types.filter((v) => v !== item.code)
+                              : [...types, item.code],
+                          )
+                        }
+                      />
+                      {t(item.name)}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
 
         <FieldSupport error={save.error ? errorMessage(save.error) : undefined} />
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Badge variant="secondary">{t("Changes apply immediately")}</Badge>
-          <CancelButton type="button" variant="secondary" onClick={onClose} disabled={save.isPending} />
+          <CancelButton
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={save.isPending}
+          />
           <SaveButton
             type="button"
             loading={save.isPending}

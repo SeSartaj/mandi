@@ -1,5 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Filter, Search, SlidersHorizontal } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronDown,
+  Filter,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -26,6 +34,8 @@ import { useListParams } from "@/hooks/useListParams";
 import { useSystemCalendar } from "@/hooks/use-system-calendar";
 import { useTablePageSize } from "@/hooks/useTablePageSize";
 import { useLocaleStore } from "@/store/locale";
+import { ReviewStatusBadge } from "./ReviewStatusBadge";
+import { REVIEW_LABELS } from "./review-status";
 import SubmissionComparison from "./SubmissionComparison";
 import {
   api,
@@ -46,6 +56,7 @@ const BASE_COLUMNS = [
   "__kind",
   "__checklist",
   "__score",
+  "__review",
 ] as const;
 
 type BaseColumn = (typeof BASE_COLUMNS)[number];
@@ -78,6 +89,7 @@ export default function SubmissionsPage() {
   const establishmentId = params.get("establishment_id") ?? "";
   const checklistId = params.get("checklist_id") ?? "";
   const submitter = params.get("submitter") ?? "";
+  const reviewStatus = params.get("review_status") ?? "";
   const ordering = params.get("ordering") ?? "";
   const dateFrom = params.get("date_from") ?? "";
   const dateTo = params.get("date_to") ?? "";
@@ -85,10 +97,16 @@ export default function SubmissionsPage() {
   const [visible, setVisible] = useState<string[]>([...BASE_COLUMNS]);
   const [answerFilters, setAnswerFilters] = useState<Record<string, string>>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [advanced, setAdvanced] = useState(Boolean(
-    establishmentId || checklistId || submitter || dateFrom || dateTo ||
-    Array.from(params.keys()).some((key) => key.startsWith("answer.")),
-  ));
+  const [advanced, setAdvanced] = useState(
+    Boolean(
+      establishmentId ||
+      checklistId ||
+      submitter ||
+      dateFrom ||
+      dateTo ||
+      Array.from(params.keys()).some((key) => key.startsWith("answer.")),
+    ),
+  );
   const initializedFor = useRef<string | null>(null);
 
   const establishments = useQuery({
@@ -113,9 +131,7 @@ export default function SubmissionsPage() {
     { enabled: Boolean(checklistId) },
   );
   const questionList = useMemo(() => questions.data ?? [], [questions.data]);
-  const language = (selectedLocale || "ps")
-    .split(/[-_]/)[0]
-    .toLowerCase();
+  const language = (selectedLocale || "ps").split(/[-_]/)[0].toLowerCase();
   const localizedText = (translations: Record<string, string> | undefined, fallback: string) =>
     translations?.[language] || translations?.ps || fallback;
   const questionLabel = (question: ChecklistQuestion) =>
@@ -151,9 +167,12 @@ export default function SubmissionsPage() {
           const durationMigrationKey = `${storageKey}-duration-added`;
           if (!localStorage.getItem(durationMigrationKey) && !next.includes("__duration")) {
             const oldIndex = parsed.findIndex((key) => key === "__started" || key === "__finished");
-            const position = oldIndex < 0
-              ? Math.max(0, next.indexOf("__submitter") + 1)
-              : parsed.slice(0, oldIndex).filter((key) => typeof key === "string" && allowed.has(key)).length;
+            const position =
+              oldIndex < 0
+                ? Math.max(0, next.indexOf("__submitter") + 1)
+                : parsed
+                    .slice(0, oldIndex)
+                    .filter((key) => typeof key === "string" && allowed.has(key)).length;
             next.splice(position, 0, "__duration");
           }
           localStorage.setItem(durationMigrationKey, "1");
@@ -168,6 +187,10 @@ export default function SubmissionsPage() {
       next.splice(submittedIndex < 0 ? 0 : submittedIndex + 1, 0, "__submitter");
     }
     localStorage.setItem(migrationKey, "1");
+    const reviewMigrationKey = `${storageKey}-review-added`;
+    if (next && !localStorage.getItem(reviewMigrationKey) && !next.includes("__review"))
+      next.push("__review");
+    localStorage.setItem(reviewMigrationKey, "1");
     setVisible(next && next.length ? next : [...BASE_COLUMNS, ...questionKeys]);
   }, [checklistId, questionKeys, questions.isPending, storageKey]);
 
@@ -193,6 +216,7 @@ export default function SubmissionsPage() {
       establishment_id: establishmentId,
       checklist_id: checklistId,
       submitter,
+      review_status: reviewStatus,
       ordering,
       date_from: dateFrom,
       date_to: datesValid ? dateTo : "",
@@ -206,9 +230,19 @@ export default function SubmissionsPage() {
   const rows = submissions.data?.results ?? [];
   const count = submissions.data?.count ?? 0;
   const activeAnswerFilters = Object.keys(answerParams).length;
-  const advancedCount = [establishmentId, checklistId, submitter, dateFrom, dateTo].filter(Boolean).length + activeAnswerFilters;
+  const advancedCount =
+    [establishmentId, checklistId, submitter, dateFrom, dateTo].filter(Boolean).length +
+    activeAnswerFilters;
   const filtersActive = Boolean(
-    search || kind || establishmentId || checklistId || submitter || dateFrom || dateTo || activeAnswerFilters,
+    search ||
+    kind ||
+    reviewStatus ||
+    establishmentId ||
+    checklistId ||
+    submitter ||
+    dateFrom ||
+    dateTo ||
+    activeAnswerFilters,
   );
 
   const columnOptions = [
@@ -219,6 +253,7 @@ export default function SubmissionsPage() {
     { key: "__kind", label: t("Type") },
     { key: "__checklist", label: t("Checklist") },
     { key: "__score", label: t("Score") },
+    { key: "__review", label: t("Quality review") },
     ...questionList.map((question) => ({
       key: questionKey(question.name),
       label: questionLabel(question),
@@ -255,7 +290,7 @@ export default function SubmissionsPage() {
           fallback={
             <span
               aria-label={t("Loading map…")}
-              className="block h-40 w-64 max-w-full rounded border bg-muted"
+              className="bg-muted block h-40 w-64 max-w-full rounded border"
             />
           }
         >
@@ -269,16 +304,17 @@ export default function SubmissionsPage() {
       );
     }
     if (!question) return answer.display || "—";
-    if (question.choices.length && (typeof answer.value === "string" || Array.isArray(answer.value))) {
+    if (
+      question.choices.length &&
+      (typeof answer.value === "string" || Array.isArray(answer.value))
+    ) {
       const values = Array.isArray(answer.value)
         ? answer.value
         : answer.value.split(/\s+/).filter(Boolean);
       return values
         .map((value) => {
           const choice = question.choices.find((item) => item.value === String(value));
-          return choice
-            ? localizedText(choice.translations, choice.label)
-            : String(value);
+          return choice ? localizedText(choice.translations, choice.label) : String(value);
         })
         .join(", ");
     }
@@ -289,7 +325,9 @@ export default function SubmissionsPage() {
     switch (key) {
       case "__duration": {
         const seconds = submission.entry?.duration_seconds;
-        return seconds == null ? "—" : (
+        return seconds == null ? (
+          "—"
+        ) : (
           <span title={t("Includes time outside the form")}>
             {t("{{minutes}} min {{seconds}} sec", {
               minutes: Math.floor(seconds / 60),
@@ -299,14 +337,15 @@ export default function SubmissionsPage() {
         );
       }
       case "__submitted":
-        return (
-          <SystemDateTime value={submission.submitted_at} includeTime />
-        );
+        return <SystemDateTime value={submission.submitted_at} includeTime />;
       case "__submitter":
         return submission.submitted_by || "—";
       case "__establishment":
         return submission.establishment_id ? (
-          <Link className="entity-link relative z-10" to={`/establishments/${submission.establishment_id}`}>
+          <Link
+            className="entity-link relative z-10"
+            to={`/establishments/${submission.establishment_id}`}
+          >
             {submission.establishment_name ?? "—"}
           </Link>
         ) : (
@@ -316,6 +355,8 @@ export default function SubmissionsPage() {
         return submission.establishment_kind ? t(choiceLabel(submission.establishment_kind)) : "—";
       case "__checklist":
         return submission.checklist_name ?? "—";
+      case "__review":
+        return <ReviewStatusBadge status={submission.review.status} />;
       case "__score":
         return submission.scores?.percent === null || submission.scores?.percent === undefined ? (
           <span className="text-muted-foreground">{t("No score")}</span>
@@ -384,6 +425,20 @@ export default function SubmissionsPage() {
                   ...kinds.map((value) => ({ value, label: t(choiceLabel(value)) })),
                 ]}
               />
+              <Select
+                label={t("Quality review")}
+                value={reviewStatus || "__all__"}
+                onChange={(value) =>
+                  update({ review_status: value === "__all__" ? "" : String(value) })
+                }
+                options={[
+                  { value: "__all__", label: t("All review statuses") },
+                  ...Object.entries(REVIEW_LABELS).map(([value, label]) => ({
+                    value,
+                    label: t(label),
+                  })),
+                ]}
+              />
               <Button
                 variant="outline"
                 aria-expanded={advanced}
@@ -413,6 +468,7 @@ export default function SubmissionsPage() {
                 onClick={() => {
                   const next: Record<string, string> = {
                     search: "",
+                    review_status: "",
                     establishment_kind: "",
                     establishment_id: "",
                     checklist_id: "",
@@ -560,7 +616,10 @@ export default function SubmissionsPage() {
                           >
                             {questionLabel(question)}
                             {question.group ? (
-                              <span className="text-muted-foreground"> · {questionGroup(question)}</span>
+                              <span className="text-muted-foreground">
+                                {" "}
+                                · {questionGroup(question)}
+                              </span>
                             ) : null}
                           </label>
                           <Input
@@ -693,7 +752,10 @@ export default function SubmissionsPage() {
               </TableHeader>
               <TableBody>
                 {rows.map((submission) => (
-                  <TableRow key={submission.id} className="relative cursor-pointer hover:bg-muted/50">
+                  <TableRow
+                    key={submission.id}
+                    className="hover:bg-muted/50 relative cursor-pointer"
+                  >
                     {columns.map((key, index) =>
                       key.startsWith("q:") ? (
                         <TableCell
@@ -703,7 +765,7 @@ export default function SubmissionsPage() {
                           {index === 0 ? (
                             <Link
                               aria-label={`${t("Submission")} ${submission.id}`}
-                              className="after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-primary focus-visible:after:ring-inset"
+                              className="focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
                               to={`/submissions/${submission.id}`}
                             />
                           ) : null}
@@ -714,7 +776,7 @@ export default function SubmissionsPage() {
                           {index === 0 ? (
                             <Link
                               aria-label={`${t("Submission")} ${submission.id}`}
-                              className="after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-primary focus-visible:after:ring-inset"
+                              className="focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
                               to={`/submissions/${submission.id}`}
                             />
                           ) : null}

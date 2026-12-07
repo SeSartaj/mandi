@@ -325,8 +325,8 @@ class CollectionWorkflowTests(TestCase):
     def test_scope_failure_revokes_new_credential_before_form_assignment(self, provider):
         self.grant.active = False
         self.grant.save(update_fields=["active"])
-        self.collector.restrict_establishment_access = True
-        self.collector.save(update_fields=["restrict_establishment_access"])
+        self.collector.restrict_province_access = True
+        self.collector.save(update_fields=["restrict_province_access"])
         provider.return_value.create_collector.return_value = {"id": "124", "token": "secret"}
         provider.return_value.assign_scope.side_effect = CollectionError("scope unavailable")
         with self.assertRaises(CollectionError):

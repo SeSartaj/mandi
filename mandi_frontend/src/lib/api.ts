@@ -83,7 +83,8 @@ export type Employee = {
   restrict_checklist_access: boolean;
   allowed_checklists: number[];
   is_superuser: boolean;
-  restrict_establishment_access: boolean;
+  restrict_province_access: boolean;
+  restrict_establishment_type_access: boolean;
   allowed_provinces: number[];
   allowed_establishment_types: string[];
 };
@@ -277,7 +278,24 @@ export type SubmissionAnswer = {
   accuracy?: number | null;
   media: SubmissionAnswerMedia[];
 };
+export type ReviewStatus = "pending" | "approved" | "needs_correction" | "rejected";
+export type SubmissionReviewEvent = {
+  id: number;
+  status: ReviewStatus;
+  reviewer_name: string | null;
+  reviewed_at: string;
+  notes: string;
+  revision: number;
+};
 export type Submission = {
+  review: {
+    status: ReviewStatus;
+    reviewed_by: number | null;
+    reviewer_name: string | null;
+    reviewed_at: string | null;
+    notes: string;
+    revision: number;
+  };
   id: number;
   asset_uid: string;
   submission_id: string;

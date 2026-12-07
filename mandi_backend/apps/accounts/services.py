@@ -57,7 +57,7 @@ def get_employee(actor, pk):
 @transaction.atomic
 def create_employee(actor, data):
     require(actor, "accounts.add_user")
-    if actor.restrict_establishment_access and not actor.is_superuser:
+    if actor.has_establishment_restrictions and not actor.is_superuser:
         raise PermissionDenied("Restricted users cannot manage accounts.")
     values = dict(data)
     password = values.pop("password")
@@ -113,7 +113,7 @@ def update_employee(actor, pk, data):
     from apps.integrations.models import CollectorGrant
 
     require(actor, "accounts.change_user")
-    if actor.restrict_establishment_access and not actor.is_superuser:
+    if actor.has_establishment_restrictions and not actor.is_superuser:
         raise PermissionDenied("Restricted users cannot manage accounts.")
     user = get_object_or_404(get_user_model().objects.select_for_update(), pk=pk)
     if user.is_superuser and not actor.is_superuser:
@@ -135,7 +135,7 @@ def update_employee(actor, pk, data):
         raise ValidationError(
             "Revoke this employee's collection access before changing their account or checklist access."
         )
-    scope_keys = ("restrict_establishment_access", "province_ids", "establishment_type_ids")
+    scope_keys = ("restrict_province_access", "restrict_establishment_type_access", "province_ids", "establishment_type_ids")
     if any(key in data for key in scope_keys) and CollectorGrant.objects.filter(user=user, active=True).exists():
         raise ValidationError("Revoke collection access before changing establishment access.")
     if any(key in data for key in scope_keys) and not actor.is_superuser:
@@ -150,7 +150,7 @@ def update_employee(actor, pk, data):
             if len(objects) != len(set(data[key])):
                 raise ValidationError({key: "Select known values."})
             getattr(user, relation).set(objects)
-    for key in ("display_name", "position", "is_active", "restrict_checklist_access", "restrict_establishment_access"):
+    for key in ("display_name", "position", "is_active", "restrict_checklist_access", "restrict_province_access", "restrict_establishment_type_access"):
         if key in data:
             setattr(user, key, data[key])
     if "email" in data:
@@ -211,10 +211,10 @@ def validate_group_assignment(actor, groups):
 
 def scope_establishments(actor, queryset):
     # Empty selections deliberately grant no access when restrictions are enabled.
-    if actor.is_superuser or not actor.restrict_establishment_access:
+    if actor.is_superuser or not actor.has_establishment_restrictions:
         return queryset
-    queryset = queryset.filter(province_id__in=actor.allowed_provinces.values("pk"))
-    types = actor.allowed_establishment_types.values("pk")
-    if actor.allowed_establishment_types.exists():
-        queryset = queryset.filter(kind_id__in=types)
+    if actor.restrict_province_access:
+        queryset = queryset.filter(province_id__in=actor.allowed_provinces.values("pk"))
+    if actor.restrict_establishment_type_access:
+        queryset = queryset.filter(kind_id__in=actor.allowed_establishment_types.values("pk"))
     return queryset

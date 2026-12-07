@@ -11,23 +11,26 @@ GLOBAL_SCOPE_VALUE = "all"
 
 
 def establishment_scope_key(establishment):
-    """Return a key only for a reviewed province and a known type."""
-    if establishment.province_id is None or not establishment.kind_id:
+    """Keep unmapped provinces distinguishable from every catalog province."""
+    if not establishment.kind_id:
         return ""
-    return f"{establishment.province_id}:{establishment.kind_id}"
+    province = establishment.province_id if establishment.province_id is not None else "unassigned"
+    return f"{province}:{establishment.kind_id}"
 
 
 def permitted_scope_keys(user):
     """Return explicit province/type pairs, or None for unrestricted users."""
-    if user.is_superuser or not user.restrict_establishment_access:
+    if user.is_superuser or not user.has_establishment_restrictions:
         return None
     from apps.establishments.models import EstablishmentType
+    from apps.core.models import Province
 
-    province_ids = user.allowed_provinces.values_list("pk", flat=True)
-    types = user.allowed_establishment_types.values_list("pk", flat=True)
-    if not user.allowed_establishment_types.exists():
-        types = EstablishmentType.objects.values_list("pk", flat=True)
+    province_ids = (user.allowed_provinces if user.restrict_province_access else Province.objects).values_list("pk", flat=True)
+    types = (user.allowed_establishment_types if user.restrict_establishment_type_access else EstablishmentType.objects).values_list("pk", flat=True)
     types = list(types)
+    province_ids = list(province_ids)
+    if not user.restrict_province_access:
+        province_ids.append("unassigned")
     return sorted(f"{province_id}:{kind}" for province_id in province_ids for kind in types)
 
 

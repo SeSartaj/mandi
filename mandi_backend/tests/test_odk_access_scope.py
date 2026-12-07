@@ -7,12 +7,14 @@ from apps.integrations.odk_access_scope import establishment_scope_key, permitte
 
 class ScopeKeyTests(TestCase):
     def setUp(self):
-        self.user = get_user_model().objects.create_user(username="scoped", restrict_establishment_access=True)
+        self.user = get_user_model().objects.create_user(username="scoped", restrict_province_access=True)
         self.provinces = list(Province.objects.filter(country__code="AF")[:2])
         self.types = list(EstablishmentType.objects.all()[:2])
 
     def test_scopes_are_exact_province_type_pairs(self):
         self.user.allowed_provinces.add(*self.provinces)
+        self.user.restrict_establishment_type_access = True
+        self.user.save(update_fields=["restrict_establishment_type_access"])
         self.user.allowed_establishment_types.add(self.types[0])
         keys = permitted_scope_keys(self.user)
         self.assertEqual(set(keys), {f"{p.pk}:{self.types[0].pk}" for p in self.provinces})
@@ -23,13 +25,25 @@ class ScopeKeyTests(TestCase):
 
     def test_empty_provinces_and_unrestricted_user(self):
         self.assertEqual(permitted_scope_keys(self.user), [])
-        self.user.restrict_establishment_access = False
+        self.user.restrict_province_access = False
         self.assertIsNone(permitted_scope_keys(self.user))
 
     def test_empty_types_allow_all_types_in_selected_provinces(self):
         self.user.allowed_provinces.add(self.provinces[0])
         self.assertEqual(set(permitted_scope_keys(self.user)), {f"{self.provinces[0].pk}:{k}" for k in EstablishmentType.objects.values_list("pk", flat=True)})
-        self.assertEqual(establishment_scope_key(Establishment(kind=self.types[0])), "")
+        self.assertNotIn(establishment_scope_key(Establishment(kind=self.types[0])), permitted_scope_keys(self.user))
+
+    def test_type_only_scope_includes_all_provinces_and_unassigned(self):
+        self.user.restrict_province_access = False
+        self.user.restrict_establishment_type_access = True
+        self.assertEqual(permitted_scope_keys(self.user), [])
+        self.user.allowed_establishment_types.add(self.types[0])
+        keys = permitted_scope_keys(self.user)
+        expected = {f"{p}:{self.types[0].pk}" for p in Province.objects.values_list("pk", flat=True)}
+        expected.add(f"unassigned:{self.types[0].pk}")
+        self.assertEqual(set(keys), expected)
+        self.assertIn(establishment_scope_key(Establishment(kind=self.types[0])), keys)
+        self.assertNotIn(establishment_scope_key(Establishment(kind=self.types[1])), keys)
 
 
 from unittest.mock import patch
@@ -65,6 +79,8 @@ class CentralScopeTests(ScopeKeyTests):
 
     def test_multiple_provinces_expand_policy_and_do_not_grant_other_types(self):
         self.user.allowed_provinces.add(*self.provinces)
+        self.user.restrict_establishment_type_access = True
+        self.user.save(update_fields=["restrict_establishment_type_access"])
         self.user.allowed_establishment_types.add(self.types[0])
         with patch.object(access, '_request', side_effect=self.request):
             access.assign_collector_scope(1, 'establishments', 10, self.user)
@@ -79,7 +95,7 @@ class CentralScopeTests(ScopeKeyTests):
         self.assertEqual(self.users['projects/1/app-users/11'], {})
 
     def test_unrestricted_uses_global_only_and_removes_old_values(self):
-        self.user.restrict_establishment_access = False
+        self.user.restrict_province_access = False
         self.users['projects/1/app-users/12'] = {access.SLOT_PREFIX + '1': 'old'}
         with patch.object(access, '_request', side_effect=self.request):
             access.assign_collector_scope(1, 'establishments', 12, self.user)
@@ -102,6 +118,8 @@ class CentralScopeTests(ScopeKeyTests):
 
     def test_reserved_property_collision_prevents_expansion(self):
         self.user.allowed_provinces.add(*self.provinces)
+        self.user.restrict_establishment_type_access = True
+        self.user.save(update_fields=["restrict_establishment_type_access"])
         self.user.allowed_establishment_types.add(self.types[0])
         self.props.add(access.SLOT_PREFIX + '2')
         with patch.object(access, '_request', side_effect=self.request), self.assertRaises(CollectionError):

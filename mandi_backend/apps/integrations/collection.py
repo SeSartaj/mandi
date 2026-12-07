@@ -173,14 +173,15 @@ def submissions(
     date_to=None,
     answer_filters=None,
     submitter=None,
+    review_status=None,
 ):
     require(actor, "establishments.view_establishment")
     qs = CollectionSubmission.objects.select_related(
-        "deployment__checklist", "establishment"
+        "deployment__checklist", "establishment", "reviewed_by"
     )
     from apps.accounts.services import scope_establishments
     from apps.establishments.models import Establishment
-    qs = qs.filter(establishment_id__in=scope_establishments(actor, Establishment.objects.all()).values("pk")) if not actor.is_superuser and actor.restrict_establishment_access else qs
+    qs = qs.filter(establishment_id__in=scope_establishments(actor, Establishment.objects.all()).values("pk")) if not actor.is_superuser and actor.has_establishment_restrictions else qs
     qs = scope_checklists(actor, qs, "deployment__checklist_id")
     if checklist_id:
         require_checklist_access(actor, checklist_id)
@@ -189,6 +190,8 @@ def submissions(
         qs = qs.filter(establishment_id=establishment_id)
     if establishment_kind:
         qs = qs.filter(establishment__kind_id=establishment_kind)
+    if review_status:
+        qs = qs.filter(review_status=review_status)
     if submitter:
         from django.db.models.fields.json import KeyTextTransform, KeyTransform
 
@@ -356,9 +359,10 @@ def sync(actor, checklist_id=None):
                     if establishment is None:
                         counts["skipped"] += 1
                         continue
-                _submission, created = CollectionSubmission.objects.update_or_create(
+                from .reviews import update_synced_submission
+                _submission, created = update_synced_submission(
                     deployment=deployment,
-                    submission_id=identity,
+                    identity=identity,
                     defaults={
                         "establishment": establishment,
                         "establishment_snapshot": (
@@ -394,7 +398,7 @@ def sync(actor, checklist_id=None):
 
 @transaction.atomic
 def provision(actor, user, checklist_ids):
-    if actor.restrict_establishment_access and not actor.is_superuser:
+    if actor.has_establishment_restrictions and not actor.is_superuser:
         raise ValidationError("Collection access cannot enforce establishment restrictions.")
     if isinstance(checklist_ids, int):
         checklist_ids = [checklist_ids]

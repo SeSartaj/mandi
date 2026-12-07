@@ -13,10 +13,10 @@ import { Badge } from "@/components/ui/badge";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SubmissionMedia } from "@/features/checklists/SubmissionMedia";
 import SubmissionComparison from "@/features/submissions/SubmissionComparison";
+import SubmissionQualityReview from "@/features/submissions/SubmissionQualityReview";
+import { ReviewStatusBadge } from "@/features/submissions/ReviewStatusBadge";
 import SubmissionActivity from "@/features/submissions/SubmissionActivity";
-const SubmissionLocationMap = lazy(
-  () => import("@/features/submissions/SubmissionLocationMap"),
-);
+const SubmissionLocationMap = lazy(() => import("@/features/submissions/SubmissionLocationMap"));
 import { useApiQuery } from "@/features/shared/api";
 import type { Submission } from "@/lib/api";
 import { errorMessage } from "@/lib/api";
@@ -80,6 +80,7 @@ export default function SubmissionDetailPage() {
             <span>
               <SystemDateTime value={data.submitted_at} includeTime />
             </span>
+            <ReviewStatusBadge status={data.review.status} />
             <span>·</span>
             {data.establishment_id ? (
               <Link className="text-link" to={`/establishments/${data.establishment_id}`}>
@@ -118,6 +119,7 @@ export default function SubmissionDetailPage() {
         }
       />
 
+      <SubmissionQualityReview key={data.id} submission={data} />
       <SubmissionActivity submission={data} />
 
       {(data.scores?.sections ?? []).length > 0 ? (
@@ -157,8 +159,7 @@ export default function SubmissionDetailPage() {
                 <dl className="divide-border divide-y">
                   {group.answers.map((answer) => {
                     const answerType = answer.type.toLowerCase();
-                    const isLocation =
-                      answerType === "location" || answerType.endsWith("geopoint");
+                    const isLocation = answerType === "location" || answerType.endsWith("geopoint");
                     return (
                       <div
                         key={answer.name}
@@ -186,7 +187,7 @@ export default function SubmissionDetailPage() {
                                 fallback={
                                   <span
                                     aria-label={t("Loading map…")}
-                                    className="block h-80 w-full rounded border bg-muted"
+                                    className="bg-muted block h-80 w-full rounded border"
                                   />
                                 }
                               >

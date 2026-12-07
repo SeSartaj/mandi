@@ -1,3 +1,4 @@
+import { ReviewStatusBadge } from "@/features/submissions/ReviewStatusBadge";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -215,16 +216,20 @@ export default function ChecklistDetailPage() {
                   <TableHead>{t("Finished")}</TableHead>
                   <TableHead>{t("Establishment")}</TableHead>
                   <TableHead>{t("Form version")}</TableHead>
+                  <TableHead>{t("Quality review")}</TableHead>
                   <TableHead>{t("Score")}</TableHead>
                   <TableHead>{t("Files")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((submission) => (
-                  <TableRow key={submission.id} className="relative cursor-pointer hover:bg-muted/50">
+                  <TableRow
+                    key={submission.id}
+                    className="hover:bg-muted/50 relative cursor-pointer"
+                  >
                     <TableCell>
                       <Link
-                        className="entity-link after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-primary focus-visible:after:ring-inset"
+                        className="entity-link focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
                         to={`/submissions/${submission.id}`}
                       >
                         <SystemDateTime value={submission.submitted_at} includeTime />
@@ -256,6 +261,9 @@ export default function ChecklistDetailPage() {
                       )}
                     </TableCell>
                     <TableCell>
+                      <ReviewStatusBadge status={submission.review.status} />
+                    </TableCell>
+                    <TableCell>
                       {submission.scores?.percent === null ||
                       submission.scores?.percent === undefined ? (
                         <span className="text-muted-foreground">{t("No score")}</span>
@@ -270,7 +278,7 @@ export default function ChecklistDetailPage() {
                 ))}
                 {rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-muted-foreground py-8 text-center">
+                    <TableCell colSpan={8} className="text-muted-foreground py-8 text-center">
                       {filtersActive
                         ? t("No submissions match these filters.")
                         : t("No submissions yet. Press Sync submissions to pull new forms.")}

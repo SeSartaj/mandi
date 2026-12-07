@@ -399,3 +399,59 @@ other registration filters, and the detail endpoint returns the full
 registration record. Mandi renders that full profile and uses Survey grade,
 pharmacy type, owner and contact data in the shared Entity List when Licensing
 does not manage the establishment.
+
+
+### Independent employee access restrictions and quality review
+
+Employee editing uses the shared password input with a visibility button. A blank
+new password keeps the current password. Password changes use Django validation
+and revoke existing Mandi API tokens.
+
+Province and establishment type access have independent switches. A disabled
+switch allows every value in that dimension; an enabled switch allows only its
+selection. An enabled switch with an empty selection grants no establishment
+access. The two enabled dimensions intersect. Checklist permissions still apply.
+Superusers retain full access, and only superusers can change province/type
+restrictions. Saved selections remain available when a switch is turned off.
+ODK Collect scopes follow the same rules, including unassigned provinces when
+province access is unrestricted. Revoke existing Collect credentials before
+changing either switch or its selections, then provision the new scope.
+
+The migration preserves the previous effective access: the old combined switch
+becomes `restrict_province_access`; `restrict_establishment_type_access` is enabled
+only for previously restricted employees with a nonempty type selection. Release
+the backend, frontend, and migrations together: employee API clients should use
+the two new field names instead of `restrict_establishment_access`.
+
+Submissions have a single **Quality review** step in Mandi:
+
+- **Pending review**: newly synced submissions, reopened decisions, or changed data.
+- **Approved**: a reviewer accepted the submission data and evidence.
+- **Needs correction**: data or evidence requires correction; notes are required.
+- **Rejected**: the submission is not accepted; notes are required.
+
+Approval concerns the submission's quality, not an establishment's regulatory
+compliance. All existing submissions start pending; no approvals are inferred
+from scores or imported provider status. Submission and inspection totals continue
+to include all statuses. Lists show badges, and the submissions browser can filter
+by review status.
+
+The predefined **Mandi inspection reviewers** and **Mandi administrators** groups
+receive `integrations.review_collectionsubmission`. Other groups require an
+explicit grant. Reviewers retain normal checklist, province, and type restrictions
+and cannot review their own submissions when their provider identity is linked to
+a Mandi collector grant (including revoked grants). Unmapped external identities
+cannot establish authorship and need administrative reconciliation.
+
+`GET /api/v1/collection-submissions/{id}/reviews/` reads decision history.
+`POST` to that endpoint accepts `status`, `notes`, and `expected_revision` (the
+`review.revision` returned with the submission). The server sets reviewer and
+timestamp and keeps decision history. A stale revision returns HTTP 409; reload
+the submission before deciding again. Changes to answers, attachments, form
+version, or establishment linkage reset the decision and invalidate open review
+pages. Unchanged syncs and provider review metadata preserve Mandi decisions.
+Review decisions are stored in Mandi and do not change ODK Central review states.
+
+Apply these migrations using `scripts/dev-docker.sh migrate` in development or
+the normal deployment migration step. A database backup was saved locally before
+applying the migrations during development.

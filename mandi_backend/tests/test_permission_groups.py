@@ -23,7 +23,10 @@ class PermissionGroupTests(TestCase):
                     "content_type__app_label", "content_type__model", "codename"
                 )
             )
-            self.assertEqual(actual, set(specs))
+            expected = set(specs)
+            if name in {"Mandi administrators", "Mandi inspection reviewers"}:
+                expected.add(("integrations", "collectionsubmission", "review_collectionsubmission"))
+            self.assertEqual(actual, expected)
         viewers = self.user_in("Mandi viewers")
         self.assertTrue(viewers.has_perm("inspections.view_checklist"))
         self.assertFalse(viewers.has_perm("accounts.add_user"))

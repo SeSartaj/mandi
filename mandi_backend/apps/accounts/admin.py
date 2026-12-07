@@ -13,6 +13,34 @@ class AccountAdmin(UserAdmin):
             {"fields": ("restrict_checklist_access", "allowed_checklists")},
         ),
     )
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if not request.user.is_superuser:
+            fields += (
+                "restrict_province_access",
+                "allowed_provinces",
+                "restrict_establishment_type_access",
+                "allowed_establishment_types",
+            )
+        return fields
+
+    def has_change_permission(self, request, obj=None):
+        if (
+            not request.user.is_superuser
+            and request.user.has_establishment_restrictions
+        ):
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_add_permission(self, request):
+        if (
+            not request.user.is_superuser
+            and request.user.has_establishment_restrictions
+        ):
+            return False
+        return super().has_add_permission(request)
+
     add_fieldsets = UserAdmin.add_fieldsets + (
         ("Roles", {"fields": ("groups",)}),
         ("Employee", {"fields": ("display_name", "position")}),
@@ -21,7 +49,37 @@ class AccountAdmin(UserAdmin):
             {"fields": ("restrict_checklist_access", "allowed_checklists")},
         ),
     )
-    filter_horizontal = UserAdmin.filter_horizontal + ("allowed_checklists",)
+    fieldsets += (
+        (
+            "Establishment access",
+            {
+                "fields": (
+                    "restrict_province_access",
+                    "allowed_provinces",
+                    "restrict_establishment_type_access",
+                    "allowed_establishment_types",
+                )
+            },
+        ),
+    )
+    add_fieldsets += (
+        (
+            "Establishment access",
+            {
+                "fields": (
+                    "restrict_province_access",
+                    "allowed_provinces",
+                    "restrict_establishment_type_access",
+                    "allowed_establishment_types",
+                )
+            },
+        ),
+    )
+    filter_horizontal = UserAdmin.filter_horizontal + (
+        "allowed_checklists",
+        "allowed_provinces",
+        "allowed_establishment_types",
+    )
     list_display = (
         "username",
         "display_name",
@@ -49,6 +107,10 @@ class ManagedUserChangeForm(UserChangeForm):
             "groups",
             "restrict_checklist_access",
             "allowed_checklists",
+            "restrict_province_access",
+            "restrict_establishment_type_access",
+            "allowed_provinces",
+            "allowed_establishment_types",
         }
         if self.instance.pk and access_fields.intersection(self.changed_data):
             from apps.integrations.models import CollectorGrant

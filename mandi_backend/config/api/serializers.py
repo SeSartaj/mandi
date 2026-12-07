@@ -13,7 +13,7 @@ from rest_framework import serializers
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = get_user_model()
-        fields = ("id", "username", "email", "display_name", "position", "is_active", "is_staff", "groups", "restrict_checklist_access", "allowed_checklists", "is_superuser", "restrict_establishment_access", "allowed_provinces", "allowed_establishment_types")
+        fields = ("id", "username", "email", "display_name", "position", "is_active", "is_staff", "groups", "restrict_checklist_access", "allowed_checklists", "is_superuser", "restrict_province_access", "restrict_establishment_type_access", "allowed_provinces", "allowed_establishment_types")
 
 
 class EmployeeDetailSerializer(UserSerializer):
@@ -52,7 +52,7 @@ class EmployeeInput(serializers.Serializer):
     email = serializers.EmailField(max_length=150)
     display_name = serializers.CharField(max_length=200)
     position = serializers.CharField(max_length=200, allow_blank=True, default="")
-    password = serializers.CharField(write_only=True)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
 
     group_ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1), required=False, default=list
@@ -249,6 +249,7 @@ class Filters(serializers.Serializer):
 
 
 class SubmissionFilters(serializers.Serializer):
+    review_status = serializers.ChoiceField(choices=CollectionSubmission.ReviewStatus.choices, required=False)
     search = serializers.CharField(required=False, allow_blank=True)
     establishment_id = serializers.UUIDField(required=False)
     establishment_kind = serializers.CharField(max_length=20, required=False)
@@ -279,6 +280,7 @@ class EmployeeUpdate(serializers.Serializer):
     group_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), required=False)
     restrict_checklist_access = serializers.BooleanField(required=False)
     checklist_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), required=False)
-    restrict_establishment_access = serializers.BooleanField(required=False)
+    restrict_province_access = serializers.BooleanField(required=False)
+    restrict_establishment_type_access = serializers.BooleanField(required=False)
     province_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), required=False)
     establishment_type_ids = serializers.ListField(child=serializers.SlugField(), required=False)

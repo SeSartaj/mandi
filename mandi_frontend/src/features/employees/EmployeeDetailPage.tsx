@@ -29,7 +29,7 @@ function Stat({
   icon: typeof UserRound;
 }) {
   return (
-    <Card className="min-w-0 gap-3 border-border/70 bg-card p-5 shadow-sm">
+    <Card className="border-border/70 bg-card min-w-0 gap-3 p-5 shadow-sm">
       <div className="text-muted-foreground flex items-center justify-between gap-2 text-sm">
         <span>{label}</span>
         <Icon size={20} />
@@ -45,7 +45,10 @@ export default function EmployeeDetailPage() {
   const [editing, setEditing] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
   const employee = useApiQuery<EmployeeDetail>(["employee", String(id)], `/employees/${id}/`);
-  const accessOptions = useApiQuery<{ provinces: { id: number; name: string; name_local: string }[]; types: { code: string; name: string }[] }>(["access-options"], "/access-options/");
+  const accessOptions = useApiQuery<{
+    provinces: { id: number; name: string; name_local: string }[];
+    types: { code: string; name: string }[];
+  }>(["access-options"], "/access-options/");
   const checklists = useApiQuery<Checklist[]>(["checklists"], "/checklists/");
   const projectDirectory = useApiQuery<CollectionProjectDirectory>(
     ["collection-projects"],
@@ -79,7 +82,7 @@ export default function EmployeeDetailPage() {
         headingLevel={1}
         title={
           <span className="flex items-center gap-2">
-            <UserRound className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <UserRound className="text-muted-foreground size-5 shrink-0" aria-hidden="true" />
             <span className="min-w-0">{displayName}</span>
           </span>
         }
@@ -115,7 +118,15 @@ export default function EmployeeDetailPage() {
           value={String(data.groups_info.length)}
           icon={ShieldCheck}
         />
-        <Stat label={t("Establishment access")} value={data.restrict_establishment_access ? t("{{count}} provinces", { count: data.allowed_provinces.length }) : t("All provinces")} icon={MapPin} />
+        <Stat
+          label={t("Establishment access")}
+          value={
+            data.restrict_province_access
+              ? t("{{count}} provinces", { count: data.allowed_provinces.length })
+              : t("All provinces")
+          }
+          icon={MapPin}
+        />
         <Stat label={t("Checklist access")} value={checklistScope} icon={KeyRound} />
         <Stat
           label={t("Joined")}
@@ -134,13 +145,47 @@ export default function EmployeeDetailPage() {
         <TabsContent value="overview">
           <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
             <PageSection title={t("Establishment access")}>
-              <p className="font-medium">{data.restrict_establishment_access ? t("{{count}} provinces", { count: data.allowed_provinces.length }) : t("All provinces")}</p>
-              {data.restrict_establishment_access && <div className="mt-3 space-y-3 text-sm">
-                {accessOptions.error ? <AppErrorState message={errorMessage(accessOptions.error)} onRetry={() => accessOptions.refetch()} /> : <>
-                  <div className="flex flex-wrap gap-2">{accessOptions.data?.provinces.filter(p => data.allowed_provinces.includes(p.id)).map(p => <Badge key={p.id} variant="secondary">{p.name_local || p.name}</Badge>)}</div>
-                  <p className="text-muted-foreground">{data.allowed_establishment_types.length ? accessOptions.data?.types.filter(item => data.allowed_establishment_types.includes(item.code)).map(item => t(item.name)).join(", ") : t("All establishment types")}</p>
-                </>}
-              </div>}
+              <p className="font-medium">
+                {data.restrict_province_access
+                  ? t("{{count}} provinces", { count: data.allowed_provinces.length })
+                  : t("All provinces")}
+              </p>
+              {(data.restrict_province_access || data.restrict_establishment_type_access) && (
+                <div className="mt-3 space-y-3 text-sm">
+                  {accessOptions.error ? (
+                    <AppErrorState
+                      message={errorMessage(accessOptions.error)}
+                      onRetry={() => accessOptions.refetch()}
+                    />
+                  ) : (
+                    <>
+                      {data.restrict_province_access && (
+                        <div className="flex flex-wrap gap-2">
+                          {accessOptions.data?.provinces
+                            .filter((p) => data.allowed_provinces.includes(p.id))
+                            .map((p) => (
+                              <Badge key={p.id} variant="secondary">
+                                {p.name_local || p.name}
+                              </Badge>
+                            ))}
+                        </div>
+                      )}
+                      <p className="text-muted-foreground">
+                        {data.restrict_establishment_type_access
+                          ? data.allowed_establishment_types.length
+                            ? accessOptions.data?.types
+                                .filter((item) =>
+                                  data.allowed_establishment_types.includes(item.code),
+                                )
+                                .map((item) => t(item.name))
+                                .join(", ")
+                            : t("No establishment types allowed")
+                          : t("All establishment types")}
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
             </PageSection>
             <PageSection title={t("Permission groups")}>
               {data.groups_info.length === 0 ? (

@@ -2,7 +2,7 @@ import math
 
 from apps.accounts.services import require, scope_checklists
 from apps.integrations import collection, odk
-from apps.integrations.models import CollectorGrant
+from apps.integrations.models import CollectionSubmission, CollectorGrant
 from apps.integrations.providers import CollectionError, provider
 from apps.integrations.submissions import extract_scores, point_accuracies, submission_answers
 from apps.integrations.submissions import flatten_answers as flatten
@@ -61,6 +61,7 @@ class CollectionProjects(APIView):
 
 class CollectionSubmissionSerializer(serializers.Serializer):
     def to_representation(self, obj):
+        from apps.integrations.reviews import review_payload
         checklist = obj.deployment.checklist
         system = obj.data.get("__system") or {}
         system = system if isinstance(system, dict) else {}
@@ -88,6 +89,7 @@ class CollectionSubmissionSerializer(serializers.Serializer):
                     f"/collection-submissions/{obj.pk}/attachments/{media['index']}/"
                 )
         return {
+            "review": review_payload(obj),
             "id": obj.pk,
             "submission_id": obj.submission_id,
             "asset_uid": obj.deployment.form_id,
@@ -167,6 +169,7 @@ class CollectionSubmissions(APIView):
             filters.get("date_to"),
             answer_filters=answer_filters,
             submitter=filters.get("submitter"),
+            review_status=filters.get("review_status"),
         )
         ordering = filters.get("ordering")
         if ordering:
@@ -357,3 +360,21 @@ class CollectionAttachment(APIView):
         )
         response["X-Content-Type-Options"] = "nosniff"
         return response
+
+
+class SubmissionReviewInput(serializers.Serializer):
+    status = serializers.ChoiceField(choices=CollectionSubmission.ReviewStatus.choices)
+    notes = serializers.CharField(max_length=5000, allow_blank=True, default="")
+    expected_revision = serializers.IntegerField(min_value=0)
+
+
+class CollectionSubmissionReview(APIView):
+    def get(self, request, pk):
+        from apps.integrations.reviews import history
+        submission = get_object_or_404(collection.submissions(request.user), pk=pk)
+        return Response(history(submission))
+
+    def post(self, request, pk):
+        from apps.integrations.reviews import review_submission
+        submission = review_submission(request.user, pk, **validated(SubmissionReviewInput, request.data))
+        return Response(CollectionSubmissionSerializer(submission).data)

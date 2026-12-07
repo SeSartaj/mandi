@@ -310,8 +310,8 @@ def save_establishment(actor, data, pk=None):
     for key, value in values.items():
         if key in field_names:
             setattr(obj, key, value)
-    if not actor.is_superuser and actor.restrict_establishment_access:
-        if not actor.allowed_provinces.filter(pk=obj.province_id).exists() or (actor.allowed_establishment_types.exists() and not actor.allowed_establishment_types.filter(pk=obj.kind_id).exists()):
+    if not actor.is_superuser:
+        if (actor.restrict_province_access and not actor.allowed_provinces.filter(pk=obj.province_id).exists()) or (actor.restrict_establishment_type_access and not actor.allowed_establishment_types.filter(pk=obj.kind_id).exists()):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Establishment is outside your access scope.")
     if not pk:

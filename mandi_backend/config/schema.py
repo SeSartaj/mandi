@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 
 from . import api
 from .api.serializers import EmployeeUpdate
+from .api.collection import SubmissionReviewInput
 
 
 def openapi_document():
@@ -14,6 +15,7 @@ def openapi_document():
         api.LoginInput,
         api.EmployeeInput,
         EmployeeUpdate,
+        SubmissionReviewInput,
         api.UserSerializer,
         api.EstablishmentSerializer,
         api.SourceLinkSerializer,
@@ -415,6 +417,8 @@ def openapi_document():
         "Submission answers, scores, and protected attachment references",
         {"type": "object"},
     )
+    route("/collection-submissions/{pk}/reviews/", "get", "Quality review decision history", array({"type": "object"}))
+    route("/collection-submissions/{pk}/reviews/", "post", "Record a quality review decision (review permission required; stale revision returns 409)", {"type": "object"}, ref("SubmissionReviewInput"))
     route(
         "/collection-submissions/{pk}/attachments/{index}/",
         "get",
@@ -430,6 +434,11 @@ def openapi_document():
         "get",
         "Download establishment choices for XLSForms",
     )
+    for path in ("/submissions/", "/checklists/{pk}/collection-submissions/", "/establishments/{pk}/collection-submissions/"):
+        paths[path]["get"]["parameters"].append({
+            "name": "review_status", "in": "query", "required": False,
+            "schema": {"type": "string", "enum": ["pending", "approved", "needs_correction", "rejected"]},
+        })
     return {
         "openapi": "3.0.3",
         "info": {
