@@ -135,7 +135,11 @@ CSRF_COOKIE_SECURE = not DEBUG
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
 SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0
-SECURE_SSL_REDIRECT = not DEBUG
+# On a LAN-only address the front proxy terminates TLS, so HTTP access must be
+# allowed unless the deployment explicitly requires redirects.
+SECURE_SSL_REDIRECT = os.getenv(
+    "DJANGO_SECURE_SSL_REDIRECT", "0" if DEBUG else "1"
+) == "1"
 SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
 
 COLLECTION_PROJECT_ID = os.getenv("COLLECTION_PROJECT_ID", ODK_PROJECT_ID)
