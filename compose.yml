@@ -11,9 +11,9 @@ x-mandi-env: &mandi-env
   ENVIRONMENT: ${ENVIRONMENT:-local}
   DJANGO_DEBUG: '0'
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Run scripts/setup.sh}
-  DJANGO_ALLOWED_HOSTS: ${MANDI_DOMAIN:-mandi.localhost},localhost,127.0.0.1
+  DJANGO_ALLOWED_HOSTS: ${MANDI_DOMAIN:-mandi.localhost},${LAN_HTTP_HOST:-127.0.0.1},localhost,127.0.0.1
   # Include both forms: production browsers omit :443, local uses :8443.
-  CSRF_TRUSTED_ORIGINS: https://${MANDI_DOMAIN:-mandi.localhost},https://${MANDI_DOMAIN:-mandi.localhost}:${HTTPS_PORT:-8443}
+  CSRF_TRUSTED_ORIGINS: https://${MANDI_DOMAIN:-mandi.localhost},https://${MANDI_DOMAIN:-mandi.localhost}:${HTTPS_PORT:-8443},http://${LAN_HTTP_HOST:-localhost}:${HTTP_PORT:-8080}
   POSTGRES_DB: mandi
   POSTGRES_USER: mandi
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.sh}

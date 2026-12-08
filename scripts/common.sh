@@ -23,7 +23,7 @@ write_lan_route() {
   mkdir -p "$ROOT/deploy/runtime/routes"
   local file="$ROOT/deploy/runtime/routes/lan.caddy"
   if [[ -n "${LAN_HTTP_HOST:-}" ]]; then
-    printf 'http://%s:%s {\n\treverse_proxy central-service:8383\n}\n' \
+    printf 'http://%s:%s {\n\thandle /v1/* {\n\t\treverse_proxy central-service:8383\n\t}\n\thandle {\n\t\timport /etc/caddy/routes/mandi.caddy\n\t}\n}\n' \
       "$LAN_HTTP_HOST" "${HTTP_PORT:-8080}" > "$file"
   else
     printf '# LAN HTTP access disabled.\n' > "$file"
