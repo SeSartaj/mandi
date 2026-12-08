@@ -59,7 +59,7 @@ def is_submitter(actor, submission):
 
 
 @transaction.atomic
-def review_submission(actor, pk, status, notes, expected_revision):
+def review_submission(actor, pk, status, notes, expected_revision, correction_assignee=None, correction_due=None):
     from .collection import submissions
 
     require(actor, "integrations.review_collectionsubmission")
@@ -82,6 +82,20 @@ def review_submission(actor, pk, status, notes, expected_revision):
         raise ValidationError(
             {"status": "This submission already has that review status."}
         )
+    from .quality import quality_warnings
+    if status == "approved" and quality_warnings(submission):
+        raise ValidationError({"evidence": quality_warnings(submission)})
+    if correction_assignee is not None:
+        from apps.accounts.models import User
+        from apps.accounts.services import scope_establishments, require_checklist_access
+        assignee = get_object_or_404(User, pk=correction_assignee, is_active=True)
+        if submission.establishment_id and not scope_establishments(assignee, type(submission.establishment).objects.all()).filter(pk=submission.establishment_id).exists():
+            raise ValidationError("The correction assignee cannot access this establishment.")
+        require_checklist_access(assignee, submission.deployment.checklist_id)
+        submission.correction_assignee = assignee
+    submission.correction_due = correction_due if status == "needs_correction" else None
+    if status != "needs_correction":
+        submission.correction_assignee = None
     submission.review_status = status
     submission.review_revision += 1
     submission.reviewed_by = None if status == "pending" else actor
@@ -94,6 +108,8 @@ def review_submission(actor, pk, status, notes, expected_revision):
             "reviewed_by",
             "reviewed_at",
             "review_notes",
+            "correction_assignee",
+            "correction_due",
         ]
     )
     SubmissionReview.objects.create(
@@ -141,7 +157,10 @@ def update_synced_submission(deployment, identity, defaults):
             submission.reviewed_by = None
             submission.reviewed_at = None
             submission.review_notes = ""
+        same_establishment = submission.establishment_id == getattr(defaults["establishment"], "pk", None)
         for key, value in defaults.items():
+            if key == "establishment_snapshot" and same_establishment and submission.establishment_snapshot:
+                continue
             setattr(submission, key, value)
         submission.save()
         return submission, False

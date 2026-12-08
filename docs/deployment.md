@@ -16,11 +16,15 @@ Central keeps its own database, volumes, and runtime configuration. Mandi talks
 to it exclusively through Central's authenticated HTTP API, so either side can
 be replaced or upgraded without changing the other's database.
 
-Central is built from a local, pinned upstream checkout in
-`deploy/runtime/central`. `scripts/setup.sh` clones `v2026.3.1` (commit
-`7d6de621955c5bb6a68e098ca10c9cbb92285cdf`) and its `server` submodule. A
-remote Git build cannot work because that submodule is not fetched. Both values
-are stored in `.env` as `CENTRAL_VERSION` and `CENTRAL_COMMIT`.
+Central is built directly from a pinned upstream Git context,
+`https://github.com/getodk/central.git#${CENTRAL_COMMIT}`. BuildKit fetches the
+repository and its `server` submodule, so no host checkout is required. Both
+values are stored in `.env` as `CENTRAL_VERSION` (tag, e.g. `v2026.3.1`) and
+`CENTRAL_COMMIT` (`7d6de621955c5bb6a68e098ca10c9cbb92285cdf`). Images are tagged
+`${IMAGE_PREFIX}-central-*:${CENTRAL_RELEASE:-CENTRAL_VERSION}`.
+
+A server that only runs the stack does not need the source tree if the release
+images are published to a registry. See [Prebuilt release images](#prebuilt-release-images).
 
 ## First deployment
 
@@ -52,6 +56,16 @@ LibreOffice/ffmpeg for Mandi, so it takes longer than later code deployments.
    Keep generated values unquoted; these deployment scripts intentionally treat
    `.env` as data and never execute it. Do not put shell code or dollar
    interpolation in this file.
+
+   Also set `ENVIRONMENT=production` and `REQUIRE_ADMIN_MFA=1`. Generate an age
+   identity offline (`age-keygen -o mandi-backup.key`), keep the private key in
+   your recovery vault, and set `BACKUP_AGE_RECIPIENT` (its public key) and
+   `BACKUP_REMOTE` (an rclone target). The `backups` service encrypts every
+   snapshot, copies it off-server, verifies the copy, and applies
+   `BACKUP_RETENTION_DAYS` retention; production refuses to run without a
+   remote. Set `OPERATIONS_ALERT_URL` for backup and worker alerts. Keep
+   `DATA_VOLUME_PREFIX=mandi` in production and use a distinct prefix for any
+   staging stack on the same host.
 4. Deploy everything with one command:
 
    ```bash
@@ -97,8 +111,10 @@ Mandi’s database/uploads before migrations, applies migrations, starts the
 candidate, and verifies frontend → API → PostgreSQL before Caddy switches the
 route from the old slot. A public HTTPS health check must then pass. Route
 failures restore the previous route. The old web/API remain running for immediate
-rollback; only the new worker polls submissions. A file lock prevents concurrent
-deployments. Interrupted candidates can be replaced by rerunning deployment.
+rollback. A file lock prevents concurrent deployments. Interrupted candidates can
+be replaced by rerunning deployment. The collection worker, registry worker,
+entity worker, and operations monitor are all restarted onto the new image, so
+no worker keeps running older code against the migrated database.
 
 Central upgrades are explicit:
 
@@ -107,10 +123,11 @@ Central upgrades are explicit:
 ./scripts/deploy.sh --with-central
 ```
 
-This rebuilds and restarts only Central's services around the new checkout. It
-may require a maintenance window because Central can run its own database
-migrations. For a first installation, plain `./scripts/deploy.sh` already builds
-Central; no flag is needed.
+This takes a full encrypted backup before rebuilding and restarting only
+Central's services around the pinned revision. It may require a maintenance
+window because Central can run its own database migrations. For a first
+installation, plain `./scripts/deploy.sh` already builds Central; no flag is
+needed. Routine Mandi releases never rebuild or restart Central.
 
 ```bash
 ./scripts/rollback.sh
@@ -208,26 +225,107 @@ providers.
 
 ## Backups and recovery
 
+The `backups` service runs on its own schedule (`BACKUP_ENABLED=1`,
+`BACKUP_INTERVAL_SECONDS`) and on demand:
+
 ```bash
-./scripts/backup.sh
+docker compose run --rm --no-deps backups python3 /opt/backup.py --once
 ```
 
-Creates a dated private directory under `backups/` containing custom-format
-PostgreSQL dumps for Mandi and Central, Mandi media, Central encryption secrets,
-and environment configuration. Central's default binary storage lives in its
-database. Copy backups to independent off-server storage and test restoration.
-The script is not a recurring backup scheduler. For strictly coordinated
-snapshots across uploads and databases, pause writes/collectors during backup;
-the routine live backup is a database-consistent dump plus a separate media copy.
-External S3 storage, if later configured, requires its own backup policy.
+Each snapshot contains custom-format PostgreSQL dumps for Mandi and Central
+(validated with `pg_restore --list`), a Redis RDB for both Enketo instances (so
+existing web-form links survive a restore), Mandi media, Central secrets, Caddy
+route state, the environment file, and a manifest with the release and Central
+version. Snapshots are encrypted with an age recipient and stored under the
+`backup_data` volume; `BACKUP_REMOTE` copies them off-server and verifies the
+copy with `rclone check`. Retention is applied locally and remotely. A failed
+backup marks the container unhealthy and posts to `OPERATIONS_ALERT_URL`.
 
-For recovery, stop the application slots/worker and the Central services that
-write data, keep PostgreSQL running, restore each dump to a **clean** matching
-PostgreSQL database with `pg_restore --clean --if-exists --no-owner`, restore media
-to the `mandi-media` volume, Central secrets to `mandi-central-secrets`, and
-restore `.env`. Start the same pinned releases and verify login, downloads,
-submission sync, and attachments before allowing new submissions. Do not restore
-an old database behind a newer schema without matching application versions.
+The private age key never lives on the server. Recovery is deliberate and
+explicit about which volumes it overwrites:
+
+```bash
+./scripts/restore.sh SNAPSHOT.tar.gz.age --identity AGE_KEY mandi
+```
+
+The script takes the deployment lock, decrypts and validates the archive,
+rejects unsafe member paths, restores both databases and all stateful volumes,
+and prints the manifest so you can start the matching release and Central
+version. It stops the writing services first. Restore into a stack whose
+`DATA_VOLUME_PREFIX` matches the final argument, so staging and production
+data cannot be mixed.
+
+`./scripts/backup.sh` remains available for the legacy directory-style copy to
+`backups/` when inspecting a dump by hand.
+
+For strictly coordinated snapshots across uploads and databases, pause
+writes/collectors during the backup; the routine live backup is a
+separate media copy. External S3 storage, if later configured, requires its own
+backup policy. Always restore into a clean matching database and start matching
+application versions; do not restore an old database behind a newer schema.
+
+## Security and session management
+
+API tokens are per-login sessions stored hashed in `ApiSession`; they expire
+after `API_SESSION_SECONDS`, are revoked on logout, password reset, or
+administrative action, and can be revoked individually from **Account
+security**. Login throttling is recorded in the database so the limit is shared
+across Gunicorn workers.
+
+With `REQUIRE_ADMIN_MFA=1`, administrators must enroll an authenticator app
+before using the API. Enrollment returns one-time recovery codes (each works
+once) and closes older sessions. If an administrator loses the device, run
+`python manage.py reset_mfa <username>` from a backend container; the command
+requires a staff account and logs an audit event. Access changes, collector
+provisioning/revocation, merges, publishing, and MFA changes are recorded in
+**Operating status → Audit history** (`/api/v1/audit/`, requires
+`accounts.view_auditevent`).
+
+## Monitoring and operating status
+
+- Each worker writes `WorkerStatus` checkpoints; its Compose health check runs
+  `manage.py check_worker` and fails when the last success is older than
+  `COLLECTION_WORKER_MAX_AGE` / `REGISTRY_WORKER_MAX_AGE` /
+  `ENTITIES_WORKER_MAX_AGE`.
+- `operations-monitor` polls worker heartbeats and posts stale-worker alerts to
+  `OPERATIONS_ALERT_URL`.
+- `GET /api/v1/operations/status/` and the **Operating status** screen show the
+  last successful run and error text for each worker.
+- The `backups` health check fails when the last snapshot is older than twice the
+  interval.
+
+## Prebuilt release images
+
+`.github/workflows/build-release.yml` builds and pushes versioned Mandi backend,
+frontend, proxy, PostGIS, backup, and customized Central images to GHCR. On a
+server without the source tree, copy `compose.yml`, `deploy/`, `scripts/`, and the
+environment file, set `IMAGE_PREFIX` and `RELEASE` (plus `CENTRAL_RELEASE`), then:
+
+```bash
+docker compose up -d --wait
+```
+
+Static configuration (Caddyfile, backup program, entrypoints) is baked into the
+images. Migrations, administrative bootstrap, and ODK Entity access run as
+Compose initialization jobs (`mandi-init`, `collection-init`) and dependent
+services wait for them. Secrets and data remain in `.env` and named volumes.
+The documented acceptance test is a fresh server with Docker, `.env`, and DNS
+starting the whole stack with that single command.
+
+Images can also be transferred to a server with a slow internet link. Load every
+image tag the release needs, then run the deployment without rebuilding:
+
+```bash
+./scripts/deploy.sh --no-build
+```
+
+`--no-build` verifies that the Mandi, Central, PostGIS, and supporting images
+exist locally before starting the stack. Set `MANDI_RELEASE` to the tag those
+images were built with, for example:
+
+```bash
+MANDI_RELEASE=20261208085338-b5ab0d3 ./scripts/deploy.sh --no-build
+```
 
 ## Central upgrades and operations
 
@@ -261,16 +359,17 @@ References: [ODK installation](https://docs.getodk.org/central-install/),
 
 ## Validation scope
 
-The single-stack version was checked with 102 backend/orchestration tests,
-14 frontend tests, and a production frontend build. All Mandi and Central images
-were built locally from the pinned checkout. The full stack started with one
-Compose project; Central's administrator, integration account, and project were
-bootstrapped; both HTTPS routes returned 200; the Mandi administrator logged in;
-an XLSForm was published to Central and a collector credential provisioned;
-the blue/green deployment and rollback scripts switched traffic and health
-checks passed; and Mandi-only plus full backups were produced. Public DNS/TLS
-issuance on a real server and collection from a physical device still need an
-acceptance run. Django's optional HSTS subdomain/preload advisories remain;
-deployment checks fail on errors, without requiring either policy.
+The current checkout passes 331 backend/orchestration tests (run against
+PostGIS in the backend container), 29 frontend tests, lint, and a production
+frontend build. Compose configuration and the migration check pass, and the
+Central Git build fetches its submodule. Earlier acceptance runs verified the
+single Compose project, blue/green deployment, rollback, Central bootstrap,
+form publishing, and collector provisioning.
+
+Still to verify on the target infrastructure before launch: a fresh install from
+published images with real DNS/TLS, collection from physical devices, a complete
+encrypted restore into a clean stack, and load testing at expected establishment
+and submission volumes. Django's optional HSTS subdomain/preload advisories
+remain; deployment checks fail on errors without requiring either policy.
 
 See [registry configuration and testing](registry-and-evidence.md) to enable automatic establishment creation and identity refresh from the Licensing and Survey APIs. Both workers are included in the same Compose project and updated by `scripts/deploy.sh`.

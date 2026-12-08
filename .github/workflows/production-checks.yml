@@ -1,0 +1,30 @@
+name: Production checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mandi_frontend/package-lock.json
+      - run: npm ci && npm test && npm run build && npm run lint && npm audit --omit=dev --audit-level=moderate
+        working-directory: mandi_frontend
+      - run: ./scripts/setup.sh
+      - run: docker compose config --quiet && docker compose build mandi-db backend-blue
+      - run: docker compose up -d --wait mandi-db
+      - run: docker compose run --rm --no-deps --user 0:0 -v "$PWD:/repo:ro" -w /repo/mandi_backend --entrypoint python backend-blue /repo/scripts/test_backend.py
+      - run: docker compose run --rm --no-deps --entrypoint python backend-blue manage.py makemigrations --check --dry-run
+  fresh-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/setup.sh
+      - run: docker compose up -d --build --wait --wait-timeout 1200
+      - run: docker compose exec -T proxy wget -q -O /dev/null http://web-blue/api/health/
+      - if: failure()
+        run: docker compose ps -a && docker compose logs --tail=80

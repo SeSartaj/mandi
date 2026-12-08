@@ -8,7 +8,7 @@ The same `compose.yml` runs Mandi and ODK Central locally and on an Ubuntu
 server. Locally:
 
 ```bash
-./scripts/setup.sh      # local defaults and the pinned Central checkout
+./scripts/setup.sh      # local defaults
 ./scripts/deploy.sh     # builds and starts the whole stack
 ```
 
@@ -127,7 +127,7 @@ the kobo will pull or preload the list of each establishment based on form, like
 
 ## Current build
 
-Mandi runs a Django/PostgreSQL backend with business logic in services, and a React frontend adapted from the AFDA CMS setup. It includes the establishment registry and external source mappings, XLSForm checklists deployed through ODK Central, collection submissions with form-version tracking, employee and permission management, and a core geography app.
+Mandi runs a Django/PostgreSQL backend with business logic in services, and a React frontend adapted from the AFDA CMS setup. It includes the establishment registry and external source mappings, XLSForm checklists deployed through ODK Central, collection submissions with form-version tracking, employee and permission management, a core geography app, inspection coverage reporting with annual targets, correction work queues, duplicate merging, audit history, per-device sessions with optional administrator two-factor authentication, worker monitoring, and scheduled encrypted backups with a documented restore command.
 
 - [Run and review the system](docs/development.md)
 - [Deployment and operations](docs/deployment.md)

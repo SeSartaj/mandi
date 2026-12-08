@@ -1,0 +1,43 @@
+name: Build release images
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {suffix: backend, context: mandi_backend, file: mandi_backend/Dockerfile}
+          - {suffix: web, context: mandi_frontend, file: mandi_frontend/Dockerfile}
+          - {suffix: proxy, context: deploy, file: deploy/proxy.Dockerfile}
+          - {suffix: backup, context: deploy/backup, file: deploy/backup/Dockerfile}
+          - {suffix: postgis, context: deploy/postgis, file: deploy/postgis/Dockerfile}
+          - {suffix: central-service, context: 'https://github.com/getodk/central.git#7d6de621955c5bb6a68e098ca10c9cbb92285cdf', file: service.dockerfile}
+          - {suffix: central-web, context: 'https://github.com/getodk/central.git#7d6de621955c5bb6a68e098ca10c9cbb92285cdf', file: nginx.dockerfile}
+          - {suffix: central-secrets, context: 'https://github.com/getodk/central.git#7d6de621955c5bb6a68e098ca10c9cbb92285cdf', file: secrets.dockerfile}
+          - {suffix: central-enketo, context: 'https://github.com/getodk/central.git#7d6de621955c5bb6a68e098ca10c9cbb92285cdf', file: enketo.dockerfile}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: name
+        run: echo "prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.name.outputs.prefix }}-${{ matrix.suffix }}:${{ github.sha }}
+          build-args: |
+            BUILDKIT_CONTEXT_KEEP_GIT_DIR=1
+            FRONTEND_BUILD_MODE=fetch
+            FRONTEND_VERSION=v2026.3.1
+          provenance: true
+          sbom: true

@@ -26,6 +26,13 @@ class PermissionGroupTests(TestCase):
             expected = set(specs)
             if name in {"Mandi administrators", "Mandi inspection reviewers"}:
                 expected.add(("integrations", "collectionsubmission", "review_collectionsubmission"))
+            if name in {"Mandi administrators", "Mandi inspection reviewers"}:
+                expected.update(("inspections", "inspectiontask", f"{action}_inspectiontask") for action in ("add", "change", "view"))
+            if name == "Mandi inspectors":
+                expected.add(("inspections", "inspectiontask", "view_inspectiontask"))
+            if name == "Mandi administrators":
+                expected.update(("inspections", "inspectiontarget", f"{action}_inspectiontarget") for action in ("add", "change", "view"))
+                expected.add(("accounts", "auditevent", "view_auditevent"))
             self.assertEqual(actual, expected)
         viewers = self.user_in("Mandi viewers")
         self.assertTrue(viewers.has_perm("inspections.view_checklist"))

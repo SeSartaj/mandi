@@ -246,7 +246,7 @@ def sync_entities(project_id=None, name=None):
     name = ensure_dataset(project_id, name)
     current = download_entities(project_id, name)
     establishments = (
-        Establishment.objects.select_related("kind", "province", "district")
+        Establishment.objects.filter(merged_into__isnull=True).select_related("kind", "province", "district")
         .prefetch_related("source_links")
         .order_by("pk")
     )

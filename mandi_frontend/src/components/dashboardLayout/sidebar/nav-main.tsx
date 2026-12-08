@@ -31,6 +31,10 @@ import { isLTR } from "@/config/languages";
 import { Can } from "@/components/Can";
 import { establishmentKindPluralLabel } from "@/features/shared/labels";
 const items = [
+  ["/reports", "Inspection coverage", ClipboardCheck, "establishments.view_establishment"],
+  ["/work", "Inspection work", ClipboardCheck, "inspections.view_inspectiontask"],
+  ["/unmatched", "Unmatched submissions", ClipboardCheck, "integrations.review_collectionsubmission"],
+  ["/operations", "Operating status", Plug, "inspections.deploy_checklist"],
   ["/", "Overview", LayoutDashboard, "establishments.view_establishment"],
   ["/map", "Establishment map", MapIcon, "establishments.view_establishment"],
   ["/establishments", "Establishments", Building2, "establishments.view_establishment"],

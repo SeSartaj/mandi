@@ -121,7 +121,7 @@ class CollectionWorkflowTests(TestCase):
         prepared = load_workbook(io.BytesIO(args[1]))
         self.assertEqual(prepared["survey"].cell(2, 2).value, "establishment_id")
         self.assertEqual(
-            prepared["settings"].cell(2, 1).value, f"mandi_checklist_{self.checklist.pk}"
+            prepared["settings"].cell(2, 1).value, "mandi_1"
         )
         self.assertEqual(kwargs["dataset"], "establishments")
         ensure.assert_called_once()
@@ -194,6 +194,8 @@ class CollectionWorkflowTests(TestCase):
     @patch("apps.integrations.collection.ensure_dataset", return_value="establishments")
     @patch("apps.integrations.collection.provider")
     def test_deploy_uses_the_selected_project(self, provider, ensure, sync_entities):
+        self.grant.active = False
+        self.grant.save()
         deploy_checklist(self.admin, self.checklist.pk, project_id=5)
         self.deployment.refresh_from_db()
         self.assertEqual(self.deployment.project_id, "5")
@@ -290,7 +292,8 @@ class CollectionWorkflowTests(TestCase):
         ]
         counts = sync(self.admin)
         self.assertEqual(counts["skipped"], 2)
-        self.assertEqual(CollectionSubmission.objects.count(), 0)
+        self.assertEqual(CollectionSubmission.objects.count(), 2)
+        self.assertEqual(CollectionSubmission.objects.exclude(unresolved_entity_id="").count(), 2)
 
     @patch("apps.integrations.collection.provider")
     def test_revoke_before_deactivation_and_token_not_persisted(self, provider):

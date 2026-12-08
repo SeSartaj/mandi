@@ -136,7 +136,12 @@ export type CollectionProjectDirectory = {
   projects: CollectionProject[];
   error: string;
 };
-export type Session = { user: Employee; permissions: string[] };
+export type Session = {
+  user: Employee;
+  permissions: string[];
+  mfa_required?: boolean;
+  mfa_enabled?: boolean;
+};
 export type Page<T> = { count: number; next: string | null; previous: string | null; results: T[] };
 export type Establishment = {
   id: string;
@@ -222,6 +227,9 @@ export type OdkProject = {
   archived: boolean;
 };
 export type Checklist = {
+  require_location: boolean;
+  require_photo: boolean;
+  minimum_duration: number;
   id: number;
   code: string;
   name: string;
@@ -288,6 +296,10 @@ export type SubmissionReviewEvent = {
   revision: number;
 };
 export type Submission = {
+  historical_schema_available?: boolean;
+  quality_warnings?: string[];
+  correction_assignee?: number | null;
+  correction_due?: string | null;
   review: {
     status: ReviewStatus;
     reviewed_by: number | null;

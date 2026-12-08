@@ -31,7 +31,11 @@ def paginated(request, qs, serializer):
 
 
 def session(user):
+    from apps.accounts.models import MfaDevice
+    from apps.accounts.security import needs_mfa
     return {
         "user": UserSerializer(user).data,
         "permissions": sorted(user.get_all_permissions()),
+        "mfa_required": needs_mfa(user),
+        "mfa_enabled": MfaDevice.objects.filter(user=user, enabled=True).exists(),
     }

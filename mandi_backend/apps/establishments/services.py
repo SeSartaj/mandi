@@ -373,7 +373,7 @@ def establishment_choice_csv(limit=None, kind=None):
     Includes the Licensing or Survey fields the collector needs after selecting
     an establishment. Only the stored business/contact projection is exported.
     """
-    qs = Establishment.objects.order_by("-updated_at")
+    qs = Establishment.objects.filter(merged_into__isnull=True).order_by("-updated_at")
     if kind:
         qs = qs.filter(kind_id=_type_id(kind))
     if limit:

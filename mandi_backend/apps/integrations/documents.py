@@ -24,7 +24,7 @@ from rest_framework.exceptions import (
 from apps.accounts.services import require
 
 SALT = "mandi.source-document"
-LINK_MAX_AGE = 60 * 60  # one hour, refreshed whenever the profile is reloaded
+LINK_MAX_AGE = 5 * 60  # five minutes, refreshed whenever the profile is reloaded
 MAX_BYTES = 40 * 1024 * 1024
 CHUNK = 64 * 1024
 
@@ -247,6 +247,8 @@ def response(source, url):
     result["Content-Disposition"] = content_disposition_header(
         False, _filename(upstream, url) or "document"
     )
+    result["Content-Security-Policy"] = "sandbox; default-src 'none'"
+    result["Referrer-Policy"] = "no-referrer"
     result["X-Content-Type-Options"] = "nosniff"
     result["Cache-Control"] = "private, no-store"
     if size is not None:

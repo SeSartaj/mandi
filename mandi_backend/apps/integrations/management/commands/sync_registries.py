@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections, connection
 from apps.integrations.registry_sync import sync_batch, sync_all
+from apps.integrations.worker_state import attempted, completed
 
 logger = logging.getLogger(__name__)
 
@@ -132,10 +133,13 @@ class Command(BaseCommand):
     def handle(self, **options):
         sources = self._configured_sources(options.get("source"))
         while True:
+            attempted("registry")
+            failed = False
             for source in sources:
                 try:
                     self._run_source(source, options)
                 except Exception:
+                    failed = True
                     # No exception body/traceback: third-party exceptions can contain secrets.
                     logger.error(
                         "Registry sync (%s) failed; check server configuration. Will retry.",
@@ -149,6 +153,7 @@ class Command(BaseCommand):
                     # transaction: closing would break the surrounding atomic block.
                     if not connection.in_atomic_block:
                         close_old_connections()
+            completed("registry", failed=failed)
             if options["once"] or options["full"]:
                 return
             intervals = [

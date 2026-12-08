@@ -47,3 +47,6 @@ Thumbs.db
 /deploy/runtime/
 /deploy/.deploy.lock
 /backups/
+
+# Never retain database backup copies in source control.
+*.sqlite3.bak*

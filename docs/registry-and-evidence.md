@@ -81,7 +81,7 @@ Use the existing single Compose deployment:
 ./scripts/deploy.sh
 ```
 
-The script builds the inactive Mandi slot, backs up its database, applies migrations, checks health, switches the proxy, and updates both workers. Routine Mandi deployments leave Central running. These migrations add tables/fields and relax old hardcoded choices, allowing the previous slot to remain up during deployment. See `docs/deployment.md` for server/domain configuration and rollback limits. The Licensing origin is private: the Ubuntu server/container must have a route to its network.
+The script builds the inactive Mandi slot, backs up its database, applies migrations, checks health, switches the proxy, and updates the collection, registry, and entity workers plus the operations monitor. Routine Mandi deployments leave Central running. These migrations add tables/fields and relax old hardcoded choices, allowing the previous slot to remain up during deployment. See `docs/deployment.md` for server/domain configuration and rollback limits. The Licensing origin is private: the Ubuntu server/container must have a route to its network.
 
 ## Acceptance tests
 

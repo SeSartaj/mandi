@@ -12,6 +12,7 @@ import { isRTL } from "@/config/languages";
 import { useLocale } from "@/i18n/useTranslations";
 import { api, errorMessage } from "@/lib/api";
 import { notify } from "@/lib/notify";
+import { Input } from "@/components/ui/input";
 
 export default function LoginPage({
   onLogin,
@@ -22,7 +23,7 @@ export default function LoginPage({
 }) {
   const { t } = useTranslation();
   const rtl = isRTL(useLocale());
-  const form = useForm({ defaultValues: { email: "", password: "" } });
+  const form = useForm({ defaultValues: { email: "", password: "", otp: "" } });
   const mutation = useMutation({
     mutationFn: async (values: { email: string; password: string }) =>
       (await api.post("/auth/login/", values)).data,
@@ -122,6 +123,10 @@ export default function LoginPage({
                   {errorMessage(mutation.error)}
                 </p>
               )}
+              <label className="block space-y-1 text-sm">
+                <span>{t("Authentication or recovery code (if enabled)")}</span>
+                <Input autoComplete="one-time-code" dir="ltr" {...form.register("otp")} />
+              </label>
             </div>
 
             <Button type="submit" className="w-full" disabled={mutation.isPending}>

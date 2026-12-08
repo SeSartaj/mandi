@@ -37,6 +37,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "apps.accounts.security.AuditMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 ROOT_URLCONF = "config.urls"
@@ -90,7 +91,7 @@ CORS_ALLOWED_ORIGINS = os.getenv(
 ).split(",")
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication"
+        "apps.accounts.security.SessionAuthentication"
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
@@ -153,3 +154,6 @@ SURVEY_SYNC_ENABLED = os.getenv("SURVEY_SYNC_ENABLED", "1") == "1" and bool(
 )
 SURVEY_SYNC_INTERVAL = int(os.getenv("SURVEY_SYNC_INTERVAL", "300"))
 SURVEY_SYNC_PAGE_SIZE = int(os.getenv("SURVEY_SYNC_PAGE_SIZE", "50"))
+API_SESSION_SECONDS = int(os.getenv("API_SESSION_SECONDS", "28800"))
+REQUIRE_ADMIN_MFA = os.getenv("REQUIRE_ADMIN_MFA", "1" if os.getenv("ENVIRONMENT") == "production" else "0") == "1"
+SESSION_COOKIE_AGE = API_SESSION_SECONDS

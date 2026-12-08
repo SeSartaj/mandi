@@ -1,11 +1,13 @@
 # Acceptance testing the current Mandi + ODK setup
 
-Checked on 2026-11-17. Run commands from `/home/foodev/afda/mandi`.
+Checked on 2026-12-08. Run commands from `/home/foodev/afda/mandi`.
 
 ## What is installed now
 
 - One Compose project (`mandi`) and one stack definition (`compose.yml`).
-- Mandi uses PostgreSQL 17.7, Django/Gunicorn, two frontend/API slots, and one sync worker.
+- Mandi uses PostgreSQL/PostGIS 17.12, Django/Gunicorn, two frontend/API slots,
+  collection, registry, and entity workers, an operations monitor, and a
+  scheduled encrypted backup service.
 - Central 2026.3.1 uses its own PostgreSQL 14.24, nginx, Enketo, pyxform, Redis, mail, and secrets.
 - Caddy provides routing and local HTTPS. No database ports are published.
 - Active Mandi slot: blue. Green is retained for rollback.
@@ -16,8 +18,8 @@ Checked on 2026-11-17. Run commands from `/home/foodev/afda/mandi`.
 Current checks passed: Compose configuration, Mandi database migration check,
 Mandi health/login-page requests, Central LAN frontend, integration-account
 authentication, and access to Central project 1. The live backend Python files
-match the checkout. The isolated automated test run passed 103 backend and
-orchestration tests and 14 frontend tests; it did not change the running databases.
+match the checkout. The isolated automated test run passed 331 backend and
+orchestration tests and 29 frontend tests; it did not change the running databases.
 
 The live baseline is 3 establishments, 2 deployed checklists, 1 imported
 submission, 1 approved inspection, and 1 active collector credential. Worker logs
@@ -44,10 +46,14 @@ Expected: Mandi returns `{"status":"ok","service":"mandi"}`; Central returns
 these are initialization jobs. A stopped legacy `mandi-postgres-1` container is
 not used by the current stack.
 
-Open Mandi in your browser. Use `MANDI_ADMIN_USERNAME` and `MANDI_ADMIN_PASSWORD`
-from `.env`. Central has a separate administrator, configured with
-`ODK_ADMIN_EMAIL` and `ODK_ADMIN_PASSWORD`; Mandi login credentials are not SSO.
-Keep passwords and collector URLs private.
+Open Mandi in your browser. Sign in with `MANDI_ADMIN_EMAIL` and
+`MANDI_ADMIN_PASSWORD` from `.env`. When `REQUIRE_ADMIN_MFA=1`, the first
+administrator sign-in asks for an authenticator enrollment before any other page
+loads; save the one-time recovery codes offline. Sessions expire after
+`API_SESSION_SECONDS`, and signing out, resetting a password, or revoking a
+device invalidates only those tokens. Central has a separate administrator,
+configured with `ODK_ADMIN_EMAIL` and `ODK_ADMIN_PASSWORD`; Mandi login
+credentials are not SSO. Keep passwords and collector URLs private.
 
 If Mandi's browser certificate is untrusted, run `./scripts/local-ca.sh` and
 follow the trust instructions it prints. On a phone, `localhost` means the
@@ -107,10 +113,18 @@ Mandi establishment.
    answer and resync. Expected: the same inspection is updated and becomes
    unapproved. Sending a new form creates a different submission and is not an
    edit test.
-5. Check coverage reports. A first inspection increases the number of inspected
-   establishments by one. A second inspection of the same establishment adds a
-   visit without counting another unique establishment. Approval changes the
-   approved/unapproved split.
+5. Open **Inspection coverage** (`/reports`). Submitted and approved visits are
+   counted separately and rejected submissions are excluded. A first inspection
+   increases the submitted count by one; a second visit of the same
+   establishment adds a visit without adding another unique establishment. Set
+   annual targets per establishment type, then check **Never inspected this
+   year** and the date/province/type filters. Export CSV and XLSX: names that
+   start with `=`, `+`, `-`, or `@` must be neutralized as text in the export.
+6. Reject a submission with a note, a correction owner, and a due date. Expected:
+   the approval is withdrawn, the item appears in **Inspection work** for that
+   employee, and the rejected submission stops counting toward coverage. On a
+   checklist with **Require photo evidence** or **Require location evidence**
+   enabled, approval without that evidence must fail with a quality warning.
 
 ## 5. Test permissions and collector revocation
 
@@ -143,8 +157,13 @@ so creating establishments alone does not update previously downloaded forms.
 
 Change a harmless label in the workbook and redeploy. Expected: the Central form
 ID stays the same, its published version changes, and earlier submissions remain
-available. An incompatible field-type change should report an error and preserve
-the previously published form; test this only with the QA checklist.
+available. Each submission renders with the labels of the form version it was
+collected under, not the newest labels; a submission whose historical definition
+is unavailable says so instead of borrowing current labels. An incompatible
+field-type change should report an error and preserve the previously published
+form; test this only with the QA checklist. After a failed republish, collectors
+can keep submitting to the last successfully deployed form, and submission sync
+must continue importing those records.
 
 ## 7. Test independence during a Central outage
 
@@ -195,8 +214,13 @@ cat deploy/runtime/active
 
 Expected: the active slot alternates and then returns; health checks keep
 returning 200; Central is not restarted by a normal Mandi release; users,
-checklists, submissions, approvals, and media remain intact. Rollback changes
-application images, not database migrations.
+checklists, submissions, approvals, and media remain intact. The collection,
+registry, and entity workers plus the operations monitor restart onto the new
+image on both deployment and rollback. Rollback changes application images, not
+database migrations.
+
+After the release, open **Operating status**: every worker shows a recent
+`Last successful sync`, and the audit history shows the release-related changes.
 
 Then test `docker compose stop` followed by `docker compose up -d --wait`.
 Expected: all records remain and initialization does not reset passwords or
@@ -204,16 +228,51 @@ create duplicate administrators/projects.
 
 ## 9. Test backups separately from restoration
 
-Run `./scripts/backup.sh`. Expected: a new private directory contains Mandi and
-Central database dumps, Mandi uploads, Central secrets, environment settings,
-and release state. Check that the database archives can be listed and the tar
-archives can be opened.
+Run an on-demand encrypted snapshot:
 
-A backup is only fully verified after restoration. Restore to a **separate test
-VM** and confirm login, forms, submissions, and attachments there. The Compose
-file gives volumes fixed names: changing only `docker compose -p` does **not**
-isolate the data volumes. Do not perform a restore experiment against this
-running stack, and do not use `docker compose down -v` to stop it normally.
+```bash
+docker compose run --rm --no-deps backups python3 /opt/backup.py --once
+docker compose ps backups   # health check compares the last snapshot time
+```
+
+Expected: a new `.tar.gz.age` snapshot appears in the `backup_data` volume, the
+service copies it to `BACKUP_REMOTE` and verifies the copy, and snapshots older
+than `BACKUP_RETENTION_DAYS` are pruned locally and remotely. The archive
+contains both database dumps, Enketo Redis state, Mandi media, Central secrets,
+proxy routes, `.env`, and a manifest. `./scripts/backup.sh` still produces a
+plain directory backup for inspection.
+
+A backup is only fully verified after restoration. Restore into a separate stack
+whose `DATA_VOLUME_PREFIX` differs from production:
+
+```bash
+./scripts/restore.sh backups/mandi-20261208T000000Z.tar.gz.age \
+  --identity mandi-backup.key staging
+```
+
+Start the releases named in the restored manifest and confirm login, forms,
+submissions, attachments, and existing Enketo web-form links. Never restore over
+the running production stack, and do not use `docker compose down -v`.
+
+## 10. Test security, attribution, and work queues
+
+- Open **Account security** (`/security`), enroll an authenticator, and check
+  that recovery codes work once. Revoke an older session and confirm that
+  device receives `401` while the current one still works.
+- Create a submission whose establishment Entity is unknown (for example, by
+  submitting a QA form after deleting the local binding in a scratch project).
+  Expected: it appears in **Unmatched submissions** (`/unmatched`) instead of
+  being silently skipped. Connect it to a QA establishment and resync: the
+  choice must persist.
+- Create an inspection assignment with a due date, resolve it without notes
+  (blocked), then with notes (accepted). An inspector must only see their own
+  tasks and must not be able to reassign them.
+- Merge two duplicate QA establishments. Expected: submissions and source links
+  move to the surviving record, the duplicate disappears from lists, and the
+  audit history records the merge.
+- The dashboard and coverage screen must never count rejected submissions as
+  inspected, and employee activity must include submissions sent by ODK
+  `__system.submitterId`, including revoked collector credentials.
 
 ## Recording results
 

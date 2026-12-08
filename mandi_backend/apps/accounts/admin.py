@@ -2,6 +2,9 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
 from .models import User
+from .admin_auth import MfaAdminAuthenticationForm
+
+admin.site.login_form = MfaAdminAuthenticationForm
 
 
 @admin.register(User)

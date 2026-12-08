@@ -1,3 +1,4 @@
+import MergeEstablishment from "./MergeEstablishment";
 import { ReviewStatusBadge } from "@/features/submissions/ReviewStatusBadge";
 import SourceDetails, { DeferredMap, type SourceDetail } from "./SourceDetails";
 import RegistryOwnership from "@/features/establishments/RegistryOwnership";
@@ -735,6 +736,8 @@ export default function EstablishmentDetailPage() {
       >
         <EstablishmentMappings establishment={establishment} embedded />
       </AppDialog>
+
+      <MergeEstablishment establishment={establishment} />
 
       <AppDialog
         open={edit}

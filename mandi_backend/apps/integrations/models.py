@@ -76,6 +76,7 @@ class FormDeployment(models.Model):
     started_at = models.DateTimeField(null=True, blank=True)
     schema = models.JSONField(default=dict)
     entity_list = models.CharField(max_length=100, blank=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -119,6 +120,25 @@ class CollectionSubmission(models.Model):
     establishment_snapshot = models.JSONField(default=dict, blank=True, editable=False)
     data = models.JSONField(default=dict)
     synced_at = models.DateTimeField(auto_now=True)
+    unresolved_entity_id = models.CharField(max_length=200, blank=True, db_index=True)
+    correction_assignee = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.PROTECT, related_name="submission_corrections")
+    correction_due = models.DateField(null=True, blank=True)
+    duration_seconds = models.FloatField(null=True, blank=True, db_index=True)
+    score_percent = models.FloatField(null=True, blank=True, db_index=True)
+
+    def save(self, *args, **kwargs):
+        fields = kwargs.get("update_fields")
+        if fields is None or "data" in fields:
+            from .submission_activity import entry_metadata
+            from .submissions import extract_scores, flatten_answers
+            import math
+            data = self.data if isinstance(self.data, dict) else {}
+            self.duration_seconds = entry_metadata(data)["duration_seconds"]
+            score = extract_scores(flatten_answers(data))["percent"]
+            self.score_percent = score if score is not None and math.isfinite(score) else None
+            if fields is not None:
+                kwargs["update_fields"] = set(fields) | {"duration_seconds", "score_percent"}
+        super().save(*args, **kwargs)
 
     class Meta:
         ordering = ["-submitted_at", "-pk"]
@@ -151,6 +171,25 @@ class SubmissionReview(models.Model):
     class Meta:
         ordering = ["-revision"]
         constraints = [models.UniqueConstraint(fields=["submission", "revision"], name="submission_review_revision_unique")]
+
+
+class FormVersion(models.Model):
+    deployment = models.ForeignKey(FormDeployment, on_delete=models.PROTECT, related_name="versions")
+    version = models.CharField(max_length=100)
+    schema = models.JSONField(default=dict)
+    xlsform = models.FileField(upload_to="checklists/versions/")
+    published_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["deployment", "version"], name="deployment_version_unique")]
+
+
+class WorkerStatus(models.Model):
+    name = models.CharField(max_length=40, primary_key=True)
+    attempted_at = models.DateTimeField(null=True)
+    succeeded_at = models.DateTimeField(null=True)
+    error = models.CharField(max_length=200, blank=True)
+    counts = models.JSONField(default=dict)
 
 
 class EntityBinding(models.Model):

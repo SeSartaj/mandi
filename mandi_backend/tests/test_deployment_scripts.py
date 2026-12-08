@@ -32,6 +32,7 @@ if [[ "$*" == *"configure_odk_access"* && "${FAIL_ACCESS_SETUP:-}" == 1 ]]; then
 if [[ "$*" == *" cp proxy:"* ]]; then
   printf 'test-public-ca' > "${@: -1}"
 fi
+if [[ "$*" == *" czf - "* ]]; then tar czf - --files-from /dev/null; fi
 exit 0
 """,
             "curl": '#!/usr/bin/env bash\n[[ "${FAIL_PUBLIC:-}" != 1 ]]\n',

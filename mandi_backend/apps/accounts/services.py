@@ -21,19 +21,27 @@ def require(actor, permission):
         raise PermissionDenied("You do not have permission to perform this action.")
 
 
-def login(email, password):
+def login(email, password, otp="", device=""):
+    from .security import issue_session, limit_login, verify_mfa, audit
+    from .models import MfaDevice
     email = (email or "").strip().lower()
+    limit_login(email)
     matches = list(get_user_model().objects.filter(email__iexact=email)) if email else []
     if len(matches) != 1:
         raise AuthenticationFailed("Invalid email or password.")
     user = authenticate(username=matches[0].username, password=password)
     if user is None:
         raise AuthenticationFailed("Invalid email or password.")
-    token, _ = Token.objects.get_or_create(user=user)
+    if MfaDevice.objects.filter(user=user, enabled=True).exists() and not verify_mfa(user, otp):
+        raise AuthenticationFailed("Enter a valid authentication or recovery code.")
+    token, _ = issue_session(user, device)
+    audit(user, "login")
     return token, user
 
 
 def logout(actor):
+    from .models import ApiSession
+    ApiSession.objects.filter(user=actor).delete()
     Token.objects.filter(user=actor).delete()
 
 
@@ -195,6 +203,8 @@ def update_employee(actor, pk, data):
         user.allowed_checklists.set(checklists)
     user.save()
     if "password" in data or not user.is_active:
+        from .models import ApiSession
+        ApiSession.objects.filter(user=user).delete()
         Token.objects.filter(user=user).delete()
     return user
 
@@ -210,6 +220,7 @@ def validate_group_assignment(actor, groups):
 
 
 def scope_establishments(actor, queryset):
+    queryset = queryset.filter(merged_into__isnull=True)
     # Empty selections deliberately grant no access when restrictions are enabled.
     if actor.is_superuser or not actor.has_establishment_restrictions:
         return queryset

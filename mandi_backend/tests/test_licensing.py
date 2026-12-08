@@ -63,7 +63,7 @@ class LicensingTests(TestCase):
     def test_live_picker_and_detail_lookup(self, get):
         from types import SimpleNamespace
         from apps.integrations.services import source_search, source_record
-        actor = SimpleNamespace(is_authenticated=True, is_active=True, has_perm=lambda p: True)
+        actor = SimpleNamespace(is_authenticated=True, is_active=True, is_superuser=True, has_perm=lambda p: True)
         record = {"application_id": "APP-1", "name": "Business", "address": {"province": None}}
         get.return_value = self.response({"results": [record], "count": 21, "next": "http://licensing.test/next"})
         result = source_search(actor, "licensing", "importer", page=1)

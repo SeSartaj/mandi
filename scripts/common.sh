@@ -23,8 +23,8 @@ write_lan_route() {
   mkdir -p "$ROOT/deploy/runtime/routes"
   local file="$ROOT/deploy/runtime/routes/lan.caddy"
   if [[ -n "${LAN_HTTP_HOST:-}" ]]; then
-    printf 'http://%s:%s {\n\treverse_proxy central-web:80 {\n\t\theader_up Host %s\n\t}\n}\n' \
-      "$LAN_HTTP_HOST" "${HTTP_PORT:-8080}" "$LAN_HTTP_HOST" > "$file"
+    printf 'http://%s:%s {\n\treverse_proxy central-service:8383\n}\n' \
+      "$LAN_HTTP_HOST" "${HTTP_PORT:-8080}" > "$file"
   else
     printf '# LAN HTTP access disabled.\n' > "$file"
   fi
@@ -73,7 +73,11 @@ public_url() {
 }
 public_check() {
   if [[ "${TLS_ISSUER:-internal}" == internal ]]; then
-    curl --cacert "$ROOT/deploy/runtime/local-ca.crt" "$@"
+    # The local CA is issued for MANDI_DOMAIN. Resolve it locally so
+    # deployment health checks work before public DNS exists.
+    local resolve=()
+    [[ -z "${MANDI_DOMAIN:-}" ]] || resolve=(--resolve "${MANDI_DOMAIN}:${HTTPS_PORT:-8443}:127.0.0.1")
+    curl "${resolve[@]}" --cacert "$ROOT/deploy/runtime/local-ca.crt" "$@"
   else
     curl "$@"
   fi
@@ -84,4 +88,9 @@ set_slot_release() {
 }
 save_release() {
   python3 "$ROOT/scripts/release-state.py" "$ENV_FILE" "$SLOT" "$RELEASE"
+}
+
+reload_proxy() {
+  dc cp deploy/runtime/routes/mandi.caddy proxy:/etc/caddy/routes/mandi.caddy &&
+    dc exec -T proxy caddy reload --config /etc/caddy/Caddyfile
 }

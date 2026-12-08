@@ -62,6 +62,8 @@ class EmployeeInput(serializers.Serializer):
 class LoginInput(serializers.Serializer):
     email = serializers.EmailField(max_length=150)
     password = serializers.CharField(write_only=True, trim_whitespace=False)
+    otp = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    device = serializers.CharField(required=False, allow_blank=True, max_length=200)
 
 
 class EstablishmentTypeSerializer(serializers.ModelSerializer):

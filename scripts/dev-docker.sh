@@ -120,7 +120,11 @@ case "${1:-start}" in
     "${COMPOSE[@]}" exec backend-blue python manage.py migrate
     ;;
   test)
-    "${COMPOSE[@]}" exec backend-blue python manage.py test tests
+    # Mount the repository so deployment-script tests can read scripts and
+    # environment templates, matching the CI invocation.
+    "${COMPOSE[@]}" run --rm --no-deps --user 0:0 -v "$ROOT:/repo:ro" \
+      -w /repo/mandi_backend --entrypoint python backend-blue \
+      /repo/scripts/test_backend.py
     ;;
   shell)
     "${COMPOSE[@]}" exec backend-blue python manage.py shell

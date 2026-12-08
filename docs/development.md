@@ -105,10 +105,10 @@ secrets, pyxform, mail, Enketo/Redis) and the Caddy proxy. Central is then at
 existing `mandi-central-*` images; build them first with
 `./scripts/deploy.sh --with-central` or
 `docker compose -f compose.yml build central-service central-secrets central-web central-enketo`
-(the build needs the pinned checkout from `./scripts/setup.sh`). The first run
-creates fresh Central volumes and bootstraps its administrator and service
-account. The proxy's Mandi route still points at `web-blue`, which this stack
-does not run, so use `127.0.0.1:5174` for Mandi.
+(Central builds from a pinned Git context, so no host checkout is needed). The
+first run creates fresh Central volumes and bootstraps its administrator and
+service account. The proxy's Mandi route still points at `web-blue`, which this
+stack does not run, so use `127.0.0.1:5174` for Mandi.
 
 The backend image `mandi-backend:dev` is built once. Rebuild it only after
 changing `requirements.txt`; the frontend container needs no build at all:
@@ -122,7 +122,7 @@ Common commands:
 ```bash
 scripts/dev-docker.sh status
 scripts/dev-docker.sh migrate     # manage.py migrate in the container
-scripts/dev-docker.sh test        # manage.py test tests in the container
+scripts/dev-docker.sh test        # full backend suite in the container
 scripts/dev-docker.sh logs        # follow the backend log
 scripts/dev-docker.sh stop        # keep the Postgres and media volumes
 ```
@@ -147,7 +147,9 @@ loopback port 5433 for host-side database tools.
 4. Open a submission from an establishment or checklist: inspect section scores, grouped answers, media, and the raw payload.
 5. Filter submissions by establishment, checklist, establishment type, and date range.
 6. Open **Checklists**, add a checklist with an `.xls`/`.xlsx` XLSForm, deploy it, and download the original file.
-7. Switch calendars, language, theme, and mobile navigation; date inputs remain Gregorian while display can use Shamsi or Qamari.
+7. Visit **Inspection coverage**, **Inspection work**, **Unmatched submissions**, and **Operating status**; they require the corresponding permissions.
+8. Open **Account security** to inspect sessions and, when required, enroll two-factor authentication.
+9. Switch calendars, language, theme, and mobile navigation; date inputs remain Gregorian while display can use Shamsi or Qamari.
 
 ## Structure and conventions
 
@@ -162,7 +164,7 @@ loopback port 5433 for host-side database tools.
 
 ## API contract
 
-The authenticated `GET /api/v1/schema/` endpoint returns an OpenAPI 3 contract generated from the input/output serializers plus endpoint metadata. Lists accept `page` and `page_size` (maximum 100); the copied CMS pagination controls send the selected size. API tokens are sent as `Authorization: Token <token>`. Tokens are held in browser session storage for this local review; production authentication and deployment hardening remain later work.
+The authenticated `GET /api/v1/schema/` endpoint returns an OpenAPI 3 contract generated from the input/output serializers plus endpoint metadata. Lists accept `page` and `page_size` (maximum 100); the copied CMS pagination controls send the selected size. API tokens are sent as `Authorization: Token <token>`. Each login creates a hashed `ApiSession` with an expiry (`API_SESSION_SECONDS`) that can be revoked per device; browsers keep the token in session storage for local review, while production clients should store it in platform secure storage.
 
 ## Permissions and calendars
 
@@ -270,16 +272,21 @@ refresh action or rerun the import instead.
 
 ## Checks
 
+The backend uses PostGIS and GDAL, so run its checks in the development
+container rather than on a bare host Python:
+
 ```bash
-.venv/bin/python mandi_backend/manage.py check
-.venv/bin/python mandi_backend/manage.py makemigrations --check --dry-run
-.venv/bin/python mandi_backend/manage.py test tests
+scripts/dev-docker.sh test
 npm --prefix mandi_frontend run build
 npm --prefix mandi_frontend run lint
 npm --prefix mandi_frontend run format:check
 ```
 
-Tests create and destroy a separate test database. The local PostgreSQL development user can create it. Initial verification includes PostgreSQL service and API tests and browser checks; deployment hardening, backup/restore, actual checklist scoring, live sync, and real data migration remain later work.
+`scripts/dev-docker.sh test` mounts the repository read-only and runs
+`scripts/test_backend.py`, which includes the deployment-script tests. Tests
+create and destroy a separate PostGIS test database. The workflow in
+`.github/workflows/production-checks.yml` runs the same checks plus dependency
+auditing and a fresh-install smoke test.
 
 ## Stop local services
 

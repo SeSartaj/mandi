@@ -49,6 +49,8 @@ services:
 
   backend-blue:
     image: mandi-backend:dev
+    depends_on: !override
+      mandi-init: {condition: service_completed_successfully}
     user: '0:0'
     environment: *dev-environment
     volumes:
@@ -99,6 +101,8 @@ services:
 
   backend-green:
     image: mandi-backend:dev
+    depends_on: !override
+      mandi-init: {condition: service_completed_successfully}
     user: '0:0'
     environment: *dev-environment
     volumes:
@@ -108,6 +112,8 @@ services:
 
   worker:
     image: mandi-backend:dev
+    depends_on: !override
+      mandi-init: {condition: service_completed_successfully}
     user: '0:0'
     environment: *dev-environment
     volumes:
@@ -116,6 +122,8 @@ services:
 
   registry-worker:
     image: mandi-backend:dev
+    depends_on: !override
+      mandi-init: {condition: service_completed_successfully}
     user: '0:0'
     environment: *dev-environment
     volumes:
@@ -124,6 +132,8 @@ services:
 
   entities-worker:
     image: mandi-backend:dev
+    depends_on: !override
+      mandi-init: {condition: service_completed_successfully}
     user: '0:0'
     environment: *dev-environment
     volumes:

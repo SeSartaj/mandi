@@ -24,6 +24,15 @@ export default function SubmissionQualityReview({ submission }: { submission: Su
   const client = useQueryClient();
   const [status, setStatus] = useState<ReviewStatus | "">("");
   const [notes, setNotes] = useState("");
+  const [assignee, setAssignee] = useState(
+    submission.correction_assignee ? String(submission.correction_assignee) : "",
+  );
+  const [due, setDue] = useState(submission.correction_due || "");
+  const employees = useApiQuery<import("@/lib/api").Page<import("@/lib/api").Employee>>(
+    ["review-employees"],
+    "/employees/",
+    { page_size: 100 },
+  );
   const history = useApiQuery<SubmissionReviewEvent[]>(
     ["submission-reviews", submission.id],
     `/collection-submissions/${submission.id}/reviews/`,
@@ -34,6 +43,8 @@ export default function SubmissionQualityReview({ submission }: { submission: Su
         await api.post<Submission>(`/collection-submissions/${submission.id}/reviews/`, {
           status,
           notes,
+          correction_assignee: status === "needs_correction" && assignee ? Number(assignee) : null,
+          correction_due: status === "needs_correction" && due ? due : null,
           expected_revision: submission.review.revision,
         })
       ).data,
@@ -57,6 +68,23 @@ export default function SubmissionQualityReview({ submission }: { submission: Su
       )}
     >
       <div className="space-y-5">
+        {submission.historical_schema_available === false && (
+          <p role="status">
+            {t(
+              "The historical form definition is unavailable; answers are shown without current form labels.",
+            )}
+          </p>
+        )}
+        {submission.quality_warnings?.map((warning) => (
+          <p role="status" className="text-destructive" key={warning}>
+            {t(warning)}
+          </p>
+        ))}
+        {submission.correction_due && (
+          <p>
+            {t("Correction due")}: {submission.correction_due}
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-3" aria-live="polite">
           <ReviewStatusBadge status={submission.review.status} />
           {submission.review.reviewed_at && (
@@ -101,6 +129,36 @@ export default function SubmissionQualityReview({ submission }: { submission: Su
                   maxLength={5000}
                 />
               </label>
+              {status === "needs_correction" && (
+                <div className="grid gap-3 md:grid-cols-2">
+                  <label className="block space-y-1">
+                    <span>{t("Correction assignee")}</span>
+                    <select
+                      className="w-full rounded border p-2"
+                      value={assignee}
+                      onChange={(e) => setAssignee(e.target.value)}
+                    >
+                      <option value="">{t("Unassigned")}</option>
+                      {employees.data?.results
+                        .filter((row) => row.is_active)
+                        .map((row) => (
+                          <option key={row.id} value={row.id}>
+                            {row.display_name || row.email}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span>{t("Correction due")}</span>
+                    <input
+                      className="w-full rounded border p-2"
+                      type="date"
+                      value={due}
+                      onChange={(e) => setDue(e.target.value)}
+                    />
+                  </label>
+                </div>
+              )}
               <Button
                 type="submit"
                 disabled={

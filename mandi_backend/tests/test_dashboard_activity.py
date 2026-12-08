@@ -47,7 +47,7 @@ class DashboardActivityTests(TestCase):
         self.assertEqual(response.status_code, 200)
         counts = {row["id"]: row["submission_count"] for row in response.data}
         self.assertEqual(counts[self.collector.pk], 3)
-        self.assertEqual(counts[self.other.pk], 0)
+        self.assertEqual(counts[self.other.pk], 1)
         activity_query = next(
             query["sql"] for query in queries if '"integrations_collectionsubmission"' in query["sql"]
         )

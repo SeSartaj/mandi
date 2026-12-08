@@ -12,6 +12,7 @@ import {
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { useSession } from "@/lib/session";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 export function NavUser() {
   const { user, signout } = useSession();
   const { t } = useTranslation();
@@ -35,6 +36,7 @@ export function NavUser() {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top">
             <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
+            <DropdownMenuItem asChild><Link to="/security">{t("Account security")}</Link></DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={() => void signout()}>
               <LogOut />

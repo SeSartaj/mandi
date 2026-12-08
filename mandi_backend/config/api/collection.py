@@ -62,6 +62,7 @@ class CollectionProjects(APIView):
 class CollectionSubmissionSerializer(serializers.Serializer):
     def to_representation(self, obj):
         from apps.integrations.reviews import review_payload
+        from apps.integrations.quality import quality_warnings
         checklist = obj.deployment.checklist
         system = obj.data.get("__system") or {}
         system = system if isinstance(system, dict) else {}
@@ -78,7 +79,9 @@ class CollectionSubmissionSerializer(serializers.Serializer):
                 f"/collection-submissions/{obj.pk}/attachments/{item['index']}/"
             )
         display_data = {**data, "_attachments": obj.data.get("_attachments", [])}
-        answers = submission_answers(display_data, obj.deployment.schema)
+        version = obj.deployment.versions.filter(version=obj.form_version).first() if obj.form_version else None
+        schema = version.schema if version else (obj.deployment.schema if not obj.form_version else {})
+        answers = submission_answers(display_data, schema)
         accuracies = point_accuracies(obj.data)
         for answer in answers:
             accuracy = accuracies.get(answer["name"])
@@ -90,6 +93,7 @@ class CollectionSubmissionSerializer(serializers.Serializer):
                 )
         return {
             "review": review_payload(obj),
+            "quality_warnings": quality_warnings(obj),
             "id": obj.pk,
             "submission_id": obj.submission_id,
             "asset_uid": obj.deployment.form_id,
@@ -98,6 +102,10 @@ class CollectionSubmissionSerializer(serializers.Serializer):
             "checklist_name": checklist.name,
             "submitted_by": submitter_name,
             "form_version": obj.form_version,
+            "historical_schema_available": version is not None,
+            "unresolved_entity_id": obj.unresolved_entity_id,
+            "correction_assignee": obj.correction_assignee_id,
+            "correction_due": obj.correction_due,
             "establishment_id": str(obj.establishment_id) if obj.establishment_id else None,
             "establishment_name": (
                 obj.establishment_snapshot.get("name")
@@ -173,26 +181,10 @@ class CollectionSubmissions(APIView):
         )
         ordering = filters.get("ordering")
         if ordering:
-            scored = []
-            missing = []
-            for submission_id, data in qs.values_list("pk", "data").iterator():
-                value = (
-                    entry_metadata(data)["duration_seconds"]
-                    if ordering.lstrip("-") == "duration"
-                    else extract_scores(flatten(data))["percent"]
-                )
-                if value is None or not math.isfinite(value):
-                    missing.append(submission_id)
-                else:
-                    scored.append((submission_id, value))
-            scored.sort(key=lambda item: item[1], reverse=ordering.startswith("-"))
-            ordered_ids = [item[0] for item in scored] + missing
-            paginator = MandiPagination()
-            page_ids = paginator.paginate_queryset(ordered_ids, request)
-            objects = qs.filter(pk__in=page_ids).in_bulk()
-            return paginator.get_paginated_response(
-                CollectionSubmissionSerializer([objects[pk] for pk in page_ids if pk in objects], many=True).data
-            )
+            from django.db.models import F
+            field = "duration_seconds" if ordering.lstrip("-") == "duration" else "score_percent"
+            expression = F(field).desc(nulls_last=True) if ordering.startswith("-") else F(field).asc(nulls_last=True)
+            qs = qs.order_by(expression, "pk")
         return paginated(request, qs, CollectionSubmissionSerializer)
 
 
@@ -366,6 +358,8 @@ class SubmissionReviewInput(serializers.Serializer):
     status = serializers.ChoiceField(choices=CollectionSubmission.ReviewStatus.choices)
     notes = serializers.CharField(max_length=5000, allow_blank=True, default="")
     expected_revision = serializers.IntegerField(min_value=0)
+    correction_assignee = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    correction_due = serializers.DateField(required=False, allow_null=True)
 
 
 class CollectionSubmissionReview(APIView):

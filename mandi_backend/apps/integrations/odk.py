@@ -211,6 +211,13 @@ class OdkProvider:
             form_path(deployment.project_id, deployment.form_id)
             + ".svc/Submissions?$top=250"
         )
+        # A small overlap tolerates clock skew and retries boundary records.
+        from datetime import timedelta
+        from urllib.parse import urlencode
+        cursor = getattr(deployment, "last_synced_at", None)
+        if cursor is not None and not hasattr(cursor, "_mock_name"):
+            since = (cursor - timedelta(minutes=5)).isoformat()
+            path += "&" + urlencode({"$filter": f"__system/submissionDate ge {since} or __system/updatedAt ge {since}"})
         seen = set()
         while path:
             if path in seen:

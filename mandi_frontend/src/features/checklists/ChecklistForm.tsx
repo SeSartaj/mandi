@@ -19,6 +19,9 @@ type ChecklistValues = {
   code: string;
   name: string;
   xlsform: File | null;
+  require_location: boolean;
+  require_photo: boolean;
+  minimum_duration: number;
 };
 
 export default function ChecklistForm({
@@ -35,6 +38,9 @@ export default function ChecklistForm({
       code: existing?.code ?? "",
       name: existing?.name ?? "",
       xlsform: null,
+      require_location: existing?.require_location ?? false,
+      require_photo: existing?.require_photo ?? false,
+      minimum_duration: existing?.minimum_duration ?? 0,
     },
   });
   const file = useWatch({ control: form.control, name: "xlsform" });
@@ -79,6 +85,9 @@ export default function ChecklistForm({
       const body = new FormData();
       body.append("code", values.code);
       body.append("name", values.name);
+      body.append("require_location", String(values.require_location));
+      body.append("require_photo", String(values.require_photo));
+      body.append("minimum_duration", String(values.minimum_duration));
       if (values.xlsform) body.append("xlsform", values.xlsform);
       return (
         existing
@@ -130,7 +139,11 @@ export default function ChecklistForm({
         description={reading ? t("Reading XLSForm settings...") : undefined}
         error={metadataError}
       />
-      <fieldset disabled={reading || mutation.isPending}>
+      <fieldset className="space-y-3" disabled={reading || mutation.isPending}>
+        <legend>{t("Evidence requirements")}</legend>
+        <label className="block"><input type="checkbox" {...form.register("require_location")} /> {t("Require location evidence for approval")}</label>
+        <label className="block"><input type="checkbox" {...form.register("require_photo")} /> {t("Require photo evidence for approval")}</label>
+        <label className="block space-y-1"><span>{t("Minimum recorded duration (seconds)")}</span><input className="rounded border p-2" type="number" min="0" {...form.register("minimum_duration", { valueAsNumber: true })} /></label>
         <div className="form-grid">
           <FormInput
             form={form}

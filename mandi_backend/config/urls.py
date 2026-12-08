@@ -22,7 +22,20 @@ def health(request):
     return JsonResponse({"status": "ok", "service": "mandi"})
 
 
+from .api.security import Security, AuditLog
+from .api.operations import Coverage, Targets, Tasks, Unmatched, OperatingStatus, MergeEstablishment
+
 urlpatterns = [
+    path("api/v1/establishments/<uuid:pk>/merge/", MergeEstablishment.as_view()),
+    path("api/v1/reports/coverage/", Coverage.as_view()),
+    path("api/v1/inspection-targets/", Targets.as_view()),
+    path("api/v1/tasks/", Tasks.as_view()),
+    path("api/v1/tasks/<int:pk>/", Tasks.as_view()),
+    path("api/v1/unmatched-submissions/", Unmatched.as_view()),
+    path("api/v1/unmatched-submissions/<int:pk>/", Unmatched.as_view()),
+    path("api/v1/operations/status/", OperatingStatus.as_view()),
+    path("api/v1/auth/security/", Security.as_view()),
+    path("api/v1/audit/", AuditLog.as_view()),
     path("api/v1/access-options/", AccessOptions.as_view()),
     path("api/v1/group-management/", GroupManagement.as_view()),
     path("api/v1/group-management/<int:pk>/", GroupManagement.as_view()),

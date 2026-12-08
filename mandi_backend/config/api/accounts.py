@@ -32,8 +32,13 @@ class Login(APIView):
     throttle_scope = "login"
 
     def post(self, request):
-        token, user = accounts.login(**validated(LoginInput, request.data))
-        return Response({"token": token.key, **session(user)})
+        from apps.accounts.security import limit_login
+        identity = request.META.get("HTTP_X_FORWARDED_FOR", request.META.get("REMOTE_ADDR", "unknown")).split(",")[0].strip()
+        limit_login("address:" + identity, maximum=50)
+        values = validated(LoginInput, request.data)
+        values.setdefault("device", request.META.get("HTTP_USER_AGENT", "")[:200])
+        token, user = accounts.login(**values)
+        return Response({"token": token, **session(user)})
 
 
 class Me(APIView):
@@ -43,7 +48,9 @@ class Me(APIView):
 
 class Logout(APIView):
     def post(self, request):
-        accounts.logout(request.user)
+        from apps.accounts.models import ApiSession
+        if isinstance(request.auth, ApiSession):
+            request.auth.delete()
         return Response(status=204)
 
 

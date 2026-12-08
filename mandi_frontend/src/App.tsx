@@ -9,6 +9,8 @@ import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
 import { Button } from "@/components/ui/button";
 import LoginPage from "@/features/auth/LoginPage";
+import SecurityPage from "@/features/auth/SecurityPage";
+import { CoveragePage, WorkPage, UnmatchedPage, OperatingPage } from "@/features/operations/OperationsPages";
 import { isRTL } from "@/config/languages";
 import "@/i18n";
 import { api, errorMessage } from "@/lib/api";
@@ -103,10 +105,17 @@ export default function App() {
     );
   }
 
+  if (me.data.mfa_required && !me.data.mfa_enabled) return <SecurityPage onComplete={() => { void me.refetch(); }} />;
+
   return (
     <SessionContext.Provider value={{ ...me.data, signout }}>
       <Routes>
         <Route element={<DashboardLayout />}>
+          <Route path="/security" element={<SecurityPage />} />
+          <Route path="/reports" element={<Can permission="establishments.view_establishment" fallback={<PermissionDenied />}><CoveragePage /></Can>} />
+          <Route path="/work" element={<Can permission="inspections.view_inspectiontask" fallback={<PermissionDenied />}><WorkPage /></Can>} />
+          <Route path="/unmatched" element={<Can permission="integrations.review_collectionsubmission" fallback={<PermissionDenied />}><UnmatchedPage /></Can>} />
+          <Route path="/operations" element={<Can permission="inspections.deploy_checklist" fallback={<PermissionDenied />}><OperatingPage /></Can>} />
           <Route
             path="/"
             element={

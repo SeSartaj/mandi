@@ -42,6 +42,7 @@ class Establishment(BaseModel):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=250)
+    merged_into = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="merged_records", editable=False)
     kind = models.ForeignKey(
         EstablishmentType, on_delete=models.PROTECT, related_name="establishments"
     )

@@ -23,7 +23,6 @@ mkdir -p deploy/runtime/routes backups
 [[ -f deploy/runtime/routes/mandi.caddy ]] || printf 'reverse_proxy web-blue:80\n' > deploy/runtime/routes/mandi.caddy
 source "$(dirname "$0")/common.sh"
 write_lan_route
-ensure_central
 if [[ "$mode" == --production ]]; then
   echo 'Set your public domains and email addresses in .env, then run ./scripts/deploy.sh.'
 else

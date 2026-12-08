@@ -85,6 +85,9 @@ class FormSchemaTests(SimpleTestCase):
             form_schema(None),
             {
                 "labels": {},
+                "label_translations": {},
+                "choice_translations": {},
+                "group_translations": {},
                 "choices": {},
                 "types": {},
                 "paths": {},

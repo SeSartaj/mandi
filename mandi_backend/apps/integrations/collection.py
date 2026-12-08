@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from django.conf import settings
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Count, Max, Q
 from django.utils import timezone
@@ -17,7 +18,8 @@ from apps.accounts.services import require, require_checklist_access, scope_chec
 from apps.inspections.models import Checklist
 
 from .entities import ensure_dataset, establishment_for_entity, sync_entities
-from .models import CollectionSubmission, CollectorGrant, FormDeployment
+from .models import CollectionSubmission, CollectorGrant, FormDeployment, FormVersion
+from .locking import serialized_collection_sync
 from .providers import CollectionError, provider
 from .submissions import form_schema
 from .submissions import group_name, matches_answer_filters, _is_internal
@@ -53,6 +55,8 @@ def deploy(actor, pk, project_id=None, force=False):
     deployment = FormDeployment.objects.filter(
         checklist=checklist, provider=settings.COLLECTION_PROVIDER
     ).first()
+    if deployment is not None and deployment.form_id:
+        form_id = deployment.form_id
     if deployment is None:
         deployment = FormDeployment.objects.create(
             checklist=checklist,
@@ -61,6 +65,8 @@ def deploy(actor, pk, project_id=None, force=False):
             form_id=form_id,
         )
     elif deployment.project_id != project or deployment.form_id != form_id:
+        if deployment.submissions.exists() or CollectorGrant.objects.filter(deployment=deployment, active=True).exists():
+            raise ValidationError("Create a new checklist to change the project of a form with submissions or active collectors.")
         # Move to another project and/or adopt the collision-free form id.
         deployment.project_id = project
         deployment.form_id = form_id
@@ -90,9 +96,10 @@ def deploy(actor, pk, project_id=None, force=False):
         content = set_form_title(content, checklist.name)
         workbook = load_workbook(io.BytesIO(content))
         sheet = workbook["settings"]
+        version = timezone.now().strftime("%Y%m%d%H%M%S%f")
         for key, value in {
             "form_id": deployment.form_id,
-            "version": timezone.now().strftime("%Y%m%d%H%M%S%f"),
+            "version": version,
         }.items():
             col = next(
                 (c.column for c in sheet[1] if c.value == key), sheet.max_column + 1
@@ -141,6 +148,8 @@ def deploy(actor, pk, project_id=None, force=False):
             dataset=dataset,
         )
         deployment.entity_list = dataset or ""
+        published = FormVersion(deployment=deployment, version=version, schema=deployment.schema)
+        published.xlsform.save(f"{checklist.pk}-{version}.xlsx", ContentFile(output.getvalue()), save=True)
     except (CollectionError, XlsFormError, ValueError, OSError, BadZipFile) as exc:
         FormDeployment.objects.filter(pk=deployment.pk).update(
             status="failed", error=str(exc)
@@ -213,9 +222,11 @@ def submissions(
     if date_to:
         qs = qs.filter(submitted_at__date__lte=date_to)
     if answer_filters:
+        if qs.count() > 10000:
+            raise ValidationError("Narrow the date range or checklist before filtering individual answers (maximum 10,000 submissions).")
         matching = [
             obj.pk
-            for obj in qs
+            for obj in qs.iterator(chunk_size=250)
             if matches_answer_filters(
                 obj.data, obj.deployment.schema, answer_filters
             )
@@ -335,9 +346,10 @@ def form_versions(actor, checklist_id):
         raise ValidationError({"collection": str(exc)}) from exc
 
 
+@serialized_collection_sync
 def sync(actor, checklist_id=None):
     require(actor, "inspections.deploy_checklist")
-    qs = FormDeployment.objects.filter(status="deployed")
+    qs = FormDeployment.objects.filter(Q(status="deployed") | Q(deployed_at__isnull=False))
     qs = scope_checklists(actor, qs, "checklist_id")
     if checklist_id:
         require_checklist_access(actor, checklist_id)
@@ -345,6 +357,7 @@ def sync(actor, checklist_id=None):
     counts = {"fetched": 0, "created": 0, "updated": 0, "skipped": 0}
     try:
         for deployment in qs.select_related("checklist"):
+            started = timezone.now()
             for remote in provider(deployment.provider).submissions(deployment):
                 counts["fetched"] += 1
                 identity = remote.submission_id
@@ -358,13 +371,13 @@ def sync(actor, checklist_id=None):
                     )
                     if establishment is None:
                         counts["skipped"] += 1
-                        continue
                 from .reviews import update_synced_submission
                 _submission, created = update_synced_submission(
                     deployment=deployment,
                     identity=identity,
                     defaults={
                         "establishment": establishment,
+                        "unresolved_entity_id": (remote.establishment_id or "") if establishment is None else "",
                         "establishment_snapshot": (
                             {
                                 "id": str(establishment.pk),
@@ -391,6 +404,8 @@ def sync(actor, checklist_id=None):
                     },
                 )
                 counts["created" if created else "updated"] += 1
+            deployment.last_synced_at = started
+            deployment.save(update_fields=["last_synced_at"])
     except CollectionError as exc:
         raise ValidationError({"collection": str(exc)}) from exc
     return counts

@@ -5,6 +5,9 @@ from apps.integrations import collection
 from django.contrib.auth import get_user_model
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
+from django.db.models.functions import Coalesce, Cast
+from django.db.models import CharField
+from django.db.models.fields.json import KeyTextTransform, KeyTransform
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -69,13 +72,14 @@ class DashboardSummary(APIView):
         inspected_submissions = submissions.filter(
             establishment__isnull=False,
             submitted_at__gte=inspection_start,
-        )
+        ).exclude(review_status="rejected")
         inspected_counts = dict(
             inspected_submissions.order_by()
             .values("establishment__kind_id")
             .annotate(inspected=Count("establishment_id", distinct=True))
             .values_list("establishment__kind_id", "inspected")
         )
+        approved_counts = dict(inspected_submissions.filter(review_status="approved").order_by().values("establishment__kind_id").annotate(total=Count("establishment_id", distinct=True)).values_list("establishment__kind_id", "total"))
 
         types = establishments.list_establishment_types(request.user)
         employee_count = None
@@ -91,12 +95,14 @@ class DashboardSummary(APIView):
                 "submissions_this_week": submission_totals["this_week"],
                 "submissions_this_month": submission_totals["this_month"],
                 "submission_series": submission_series,
+                "coverage_days": 90,
                 "establishment_types": [
                     {
                         "code": item.code,
                         "name": item.name,
                         "total": establishment_counts.get(item.code, 0),
                         "inspected": inspected_counts.get(item.code, 0),
+                        "approved": approved_counts.get(item.code, 0),
                     }
                     for item in types
                 ],
@@ -113,7 +119,7 @@ class DashboardEmployeeActivity(APIView):
         users = list(get_user_model().objects.order_by("display_name", "username"))
         grants = scope_checklists(
             request.user,
-            CollectorGrant.objects.filter(active=True),
+            CollectorGrant.objects.all(),
             "deployment__checklist_id",
         ).values_list("deployment_id", "remote_id", "user_id")
         grant_owners = {
@@ -122,11 +128,12 @@ class DashboardEmployeeActivity(APIView):
         employee_submission_counts = {user.pk: 0 for user in users}
         activity = (
             collection.submissions(request.user).order_by()
-            .values("deployment_id", "data___submitted_by")
+            .annotate(submitter=Coalesce(KeyTextTransform("submitterId", KeyTransform("__system", "data")), KeyTextTransform("_submitted_by", "data")))
+            .values("deployment_id", "submitter")
             .annotate(total=Count("pk"))
         )
         for item in activity:
-            submitted_by = item["data___submitted_by"]
+            submitted_by = item["submitter"]
             if submitted_by is None:
                 continue
             owner_id = grant_owners.get((item["deployment_id"], str(submitted_by)))

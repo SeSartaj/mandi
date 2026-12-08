@@ -1,13 +1,14 @@
 name: ${COMPOSE_PROJECT_NAME:-mandi}
 
 x-central-build: &central-build
-  # Populated by scripts/setup.sh (pinned release, with the server submodule).
-  context: ./deploy/runtime/central
+  # BuildKit fetches the pinned repository and its submodules.
+  context: https://github.com/getodk/central.git#${CENTRAL_COMMIT:-7d6de621955c5bb6a68e098ca10c9cbb92285cdf}
   args:
     BUILDKIT_CONTEXT_KEEP_GIT_DIR: '1'
 x-log: &log
   driver: local
 x-mandi-env: &mandi-env
+  ENVIRONMENT: ${ENVIRONMENT:-local}
   DJANGO_DEBUG: '0'
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Run scripts/setup.sh}
   DJANGO_ALLOWED_HOSTS: ${MANDI_DOMAIN:-mandi.localhost},localhost,127.0.0.1
@@ -18,6 +19,8 @@ x-mandi-env: &mandi-env
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.sh}
   POSTGRES_HOST: mandi-db
   POSTGRES_PORT: '5432'
+  REQUIRE_ADMIN_MFA: ${REQUIRE_ADMIN_MFA:-0}
+  API_SESSION_SECONDS: ${API_SESSION_SECONDS:-28800}
   COLLECTION_PROVIDER: odk
   ODK_BASE_URL: http://central-service:8383
   ODK_PUBLIC_URL: ${PUBLIC_COLLECTION_URL:?Set PUBLIC_COLLECTION_URL in .env}
@@ -29,7 +32,6 @@ x-mandi-env: &mandi-env
   ENTITY_SYNC_INTERVAL: ${ENTITY_SYNC_INTERVAL:-300}
   MANDI_ADMIN_USERNAME: ${MANDI_ADMIN_USERNAME:-admin}
   MANDI_ADMIN_EMAIL: ${MANDI_ADMIN_EMAIL:-admin@example.invalid}
-  MANDI_ADMIN_PASSWORD: ${MANDI_ADMIN_PASSWORD:?Run scripts/setup.sh}
   MANDI_SYNC_USERNAME: ${MANDI_SYNC_USERNAME:-}
   COLLECTION_SYNC_INTERVAL: ${COLLECTION_SYNC_INTERVAL:-60}
   LICENSING_BASE_URL: ${LICENSING_BASE_URL:-}
@@ -52,6 +54,7 @@ x-backend: &backend
   networks: [mandi, collection]
   depends_on:
     mandi-init: {condition: service_completed_successfully}
+    collection-init: {condition: service_completed_successfully}
   healthcheck:
     test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/', timeout=5)"]
     interval: 5s
@@ -72,8 +75,30 @@ x-web: &web
   logging: *log
 
 services:
+  backups:
+    build: ./deploy/backup
+    image: ${IMAGE_PREFIX:-mandi}-backup:${RELEASE:-local}
+    restart: unless-stopped
+    env_file: ["${BACKUP_ENV_FILE:-.env}"]
+    volumes:
+      - backup_data:/backups
+      - mandi_media:/media:ro
+      - central_secrets:/central-secrets:ro
+      - proxy_routes:/proxy-routes:ro
+      - ${BACKUP_ENV_FILE:-.env}:/config/mandi.env:ro
+    networks: [mandi, central]
+    depends_on:
+      mandi-init: {condition: service_completed_successfully}
+      central-service: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python3, /opt/backup.py, --health]
+      interval: 60s
+      timeout: 15s
+      start_period: 15m
+      retries: 3
+    logging: *log
   mandi-db:
-    image: mandi-postgis:17.12-bookworm
+    image: ${IMAGE_PREFIX:-mandi}-postgis:${POSTGIS_RELEASE:-17.12-bookworm}
     build:
       context: ./deploy/postgis
       dockerfile: Dockerfile
@@ -91,9 +116,11 @@ services:
       retries: 40
     logging: *log
   mandi-init:
-    image: mandi-backend:${RELEASE:-local}
+    image: ${IMAGE_PREFIX:-mandi}-backend:${RELEASE:-local}
     build: ./mandi_backend
-    environment: *mandi-env
+    environment:
+      <<: *mandi-env
+      MANDI_ADMIN_PASSWORD: ${MANDI_ADMIN_PASSWORD:?Set MANDI_ADMIN_PASSWORD}
     command: [sh, -ec, 'python manage.py migrate --noinput && python manage.py bootstrap_admin']
     volumes: [mandi_media:/app/media]
     networks: [mandi]
@@ -101,50 +128,101 @@ services:
       mandi-db: {condition: service_healthy}
     restart: 'no'
     logging: *log
+  collection-init:
+    image: ${IMAGE_PREFIX:-mandi}-backend:${RELEASE:-local}
+    build: ./mandi_backend
+    environment: *mandi-env
+    command: [sh, -ec, 'python manage.py configure_odk_access --project "$$ODK_PROJECT_ID" --ensure']
+    networks: [mandi, collection]
+    depends_on:
+      mandi-init: {condition: service_completed_successfully}
+      central-service: {condition: service_healthy}
+    restart: 'no'
+    logging: *log
   backend-blue:
     <<: *backend
-    image: mandi-backend:${BLUE_RELEASE:-local}
+    image: ${IMAGE_PREFIX:-mandi}-backend:${BLUE_RELEASE:-${RELEASE:-local}}
   backend-green:
     <<: *backend
-    image: mandi-backend:${GREEN_RELEASE:-local}
+    image: ${IMAGE_PREFIX:-mandi}-backend:${GREEN_RELEASE:-${RELEASE:-local}}
   web-blue:
     <<: *web
-    image: mandi-web:${BLUE_RELEASE:-local}
+    image: ${IMAGE_PREFIX:-mandi}-web:${BLUE_RELEASE:-${RELEASE:-local}}
     environment: {BACKEND_HOST: backend-blue}
     depends_on:
       backend-blue: {condition: service_healthy}
   web-green:
     <<: *web
-    image: mandi-web:${GREEN_RELEASE:-local}
+    image: ${IMAGE_PREFIX:-mandi}-web:${GREEN_RELEASE:-${RELEASE:-local}}
     environment: {BACKEND_HOST: backend-green}
     depends_on:
       backend-green: {condition: service_healthy}
   worker:
     <<: *backend
-    image: mandi-backend:${RELEASE:-local}
+    image: ${IMAGE_PREFIX:-mandi}-backend:${RELEASE:-local}
     command: [python, manage.py, sync_collection]
-    healthcheck: {disable: true}
+    environment:
+      <<: *mandi-env
+      WORKER_NAME: collection
+      WORKER_MAX_AGE: '${COLLECTION_WORKER_MAX_AGE:-900}'
+    healthcheck:
+      test: [CMD, python, manage.py, check_worker]
+      interval: 60s
+      timeout: 15s
+      start_period: 120s
+      retries: 3
 
   registry-worker:
     <<: *backend
-    image: mandi-backend:${RELEASE:-local}
+    image: ${IMAGE_PREFIX:-mandi}-backend:${RELEASE:-local}
     command: [python, manage.py, sync_registries]
-    healthcheck: {disable: true}
+    environment:
+      <<: *mandi-env
+      WORKER_NAME: registry
+      WORKER_MAX_AGE: '${REGISTRY_WORKER_MAX_AGE:-3600}'
+    healthcheck:
+      test: [CMD, python, manage.py, check_worker]
+      interval: 60s
+      timeout: 15s
+      start_period: 120s
+      retries: 3
 
   entities-worker:
     <<: *backend
-    image: mandi-backend:${RELEASE:-local}
+    image: ${IMAGE_PREFIX:-mandi}-backend:${RELEASE:-local}
     command: [python, manage.py, sync_entities]
+    environment:
+      <<: *mandi-env
+      WORKER_NAME: entities
+      WORKER_MAX_AGE: '${ENTITIES_WORKER_MAX_AGE:-1800}'
+    healthcheck:
+      test: [CMD, python, manage.py, check_worker]
+      interval: 60s
+      timeout: 15s
+      start_period: 120s
+      retries: 3
+
+  operations-monitor:
+    <<: *backend
+    image: ${IMAGE_PREFIX:-mandi}-backend:${RELEASE:-local}
+    command: [python, manage.py, monitor_workers]
+    environment:
+      <<: *mandi-env
+      OPERATIONS_ALERT_URL: ${OPERATIONS_ALERT_URL:-}
     healthcheck: {disable: true}
 
   proxy:
-    image: caddy:2.10.2-alpine
+    image: ${IMAGE_PREFIX:-mandi}-proxy:${RELEASE:-local}
+    build:
+      context: ./deploy
+      dockerfile: proxy.Dockerfile
     restart: unless-stopped
     ports:
       - '${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:${HTTP_PORT:-8080}'
       - '${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-8443}:${HTTPS_PORT:-8443}'
-      - '${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-8443}:${HTTPS_PORT:-8443}/udp'
     environment:
+      ENVIRONMENT: ${ENVIRONMENT:-local}
+      LAN_HTTP_HOST: ${LAN_HTTP_HOST:-}
       MANDI_DOMAIN: ${MANDI_DOMAIN:-mandi.localhost}
       ODK_DOMAIN: ${ODK_DOMAIN:-collect.localhost}
       SYSADMIN_EMAIL: ${SYSADMIN_EMAIL:-admin@example.invalid}
@@ -152,8 +230,7 @@ services:
       HTTPS_PORT: ${HTTPS_PORT:-8443}
       TLS_ISSUER: ${TLS_ISSUER:-internal}
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./deploy/runtime/routes:/etc/caddy/routes:ro
+      - proxy_routes:/etc/caddy/routes
       - caddy_data:/data
       - caddy_config:/config
     networks:
@@ -162,7 +239,7 @@ services:
       central:
         aliases: ['${ODK_DOMAIN:-collect.localhost}']
     healthcheck:
-      test: [CMD-SHELL, 'test "$$TLS_ISSUER" != internal || test -s /data/caddy/pki/authorities/local/root.crt']
+      test: [CMD-SHELL, 'wget -q -O /dev/null http://127.0.0.1:2019/config/ && { test "$$TLS_ISSUER" != internal || test -s /data/caddy/pki/authorities/local/root.crt; }']
       interval: 2s
       timeout: 3s
       retries: 40
@@ -199,7 +276,7 @@ services:
       retries: 40
     logging: *log
   central-secrets:
-    image: mandi-central-secrets:${CENTRAL_VERSION:-2026.3.1}
+    image: ${IMAGE_PREFIX:-mandi}-central-secrets:${CENTRAL_RELEASE:-${CENTRAL_VERSION:-2026.3.1}}
     build:
       <<: *central-build
       dockerfile: secrets.dockerfile
@@ -227,7 +304,7 @@ services:
         aliases: [mail]
     logging: *log
   central-service:
-    image: mandi-central-service:${CENTRAL_VERSION:-2026.3.1}
+    image: ${IMAGE_PREFIX:-mandi}-central-service:${CENTRAL_RELEASE:-${CENTRAL_VERSION:-2026.3.1}}
     build:
       <<: *central-build
       dockerfile: service.dockerfile
@@ -299,7 +376,7 @@ services:
     stop_grace_period: 45s
     logging: *log
   central-web:
-    image: mandi-central-web:${CENTRAL_VERSION:-2026.3.1}
+    image: ${IMAGE_PREFIX:-mandi}-central-web:${CENTRAL_RELEASE:-${CENTRAL_VERSION:-2026.3.1}}
     build:
       <<: *central-build
       dockerfile: nginx.dockerfile
@@ -331,7 +408,7 @@ services:
       retries: 30
     logging: *log
   central-enketo:
-    image: mandi-central-enketo:${CENTRAL_VERSION:-2026.3.1}
+    image: ${IMAGE_PREFIX:-mandi}-central-enketo:${CENTRAL_RELEASE:-${CENTRAL_VERSION:-2026.3.1}}
     build:
       <<: *central-build
       dockerfile: enketo.dockerfile
@@ -378,13 +455,15 @@ networks:
   central:
   edge:
 volumes:
-  # Stable names keep data intact if the Compose project name changes.
-  mandi_postgres: {name: mandi-postgres}
-  mandi_media: {name: mandi-media}
-  central_postgres: {name: mandi-central-postgres}
-  central_secrets: {name: mandi-central-secrets}
-  central_redis_main: {name: mandi-central-redis-main}
-  central_redis_cache: {name: mandi-central-redis-cache}
-  caddy_data: {name: mandi-caddy-data}
-  caddy_config: {name: mandi-caddy-config}
-  public_ca: {name: mandi-public-ca}
+  # Preserve the default for existing installs; set a unique prefix for staging.
+  backup_data: {name: "${DATA_VOLUME_PREFIX:-mandi}-backups"}
+  mandi_postgres: {name: "${DATA_VOLUME_PREFIX:-mandi}-postgres"}
+  mandi_media: {name: "${DATA_VOLUME_PREFIX:-mandi}-media"}
+  central_postgres: {name: "${DATA_VOLUME_PREFIX:-mandi}-central-postgres"}
+  central_secrets: {name: "${DATA_VOLUME_PREFIX:-mandi}-central-secrets"}
+  central_redis_main: {name: "${DATA_VOLUME_PREFIX:-mandi}-central-redis-main"}
+  central_redis_cache: {name: "${DATA_VOLUME_PREFIX:-mandi}-central-redis-cache"}
+  caddy_data: {name: "${DATA_VOLUME_PREFIX:-mandi}-caddy-data"}
+  caddy_config: {name: "${DATA_VOLUME_PREFIX:-mandi}-caddy-config"}
+  public_ca: {name: "${DATA_VOLUME_PREFIX:-mandi}-public-ca"}
+  proxy_routes: {name: "${DATA_VOLUME_PREFIX:-mandi}-proxy-routes"}
