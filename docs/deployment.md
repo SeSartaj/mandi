@@ -299,11 +299,12 @@ provisioning/revocation, merges, publishing, and MFA changes are recorded in
 ## Host nginx entrypoint
 
 The public entrypoint can be nginx on the host instead of the Compose proxy.
-With `BIND_ADDRESS=127.0.0.1`, Docker publishes the stack only on loopback
-(`127.0.0.1:80` and `127.0.0.1:443`) and leaves the public ports free. Host nginx
-terminates Let's Encrypt TLS and forwards by hostname to the stack's internal
-router, so blue/green releases, the LAN Central route, and the application
-health checks keep working unchanged.
+The stack publishes only the front port `3007` and the internal TLS port `3443`
+(`HTTP_PORT` / `HTTPS_PORT` in `.env`), so ports 80 and 443 stay free for nginx.
+Host nginx terminates Let's Encrypt TLS and forwards by hostname to the stack's
+internal router, so blue/green releases, the LAN Central route, and the
+application health checks keep working unchanged. `BIND_ADDRESS=0.0.0.0` lets
+office computers and an nginx on another host reach the stack.
 
 Configuration, bootstrap steps, and certificate commands are in
 [`deploy/nginx/`](../deploy/nginx/README.md):
@@ -311,11 +312,11 @@ Configuration, bootstrap steps, and certificate commands are in
 - `mandi-http.conf` — temporary HTTP-only config used to obtain the first
   certificates.
 - `mandi.conf` — full TLS config for `inspection.afda.gov.af` and
-  `collect.inspection.afda.gov.af`, plus the default port-80 server that serves
+  `collect.inspection.afda.gov.af`, plus the default port-3007 server that serves
 the Central API to phones on the LAN.
 
-Keep `BIND_ADDRESS=127.0.0.1` while nginx is installed on the host; otherwise
-nginx cannot bind ports 80/443.
+Keep ports 80/443 out of the Compose file while nginx is installed on the host;
+otherwise nginx cannot bind them.
 
 ## Prebuilt release images
 

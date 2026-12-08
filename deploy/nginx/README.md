@@ -8,12 +8,17 @@ only public listener on ports 80 and 443.
 Internet
    |
    v
-host nginx (public TLS, Let's Encrypt)
-   |  127.0.0.1:443  (HTTPS, stack host routing)
-   |  127.0.0.1:80   (plain HTTP, LAN Central API for phones)
+front nginx (public TLS, Let's Encrypt)
+   |  127.0.0.1:3443  (HTTPS, stack host routing)
+   |  127.0.0.1:3007  (plain HTTP, LAN Central API for phones)
    v
 Compose stack (Caddy router -> web/API + ODK Central)
 ```
+
+The stack publishes only the front port `3007` and the internal TLS port
+`3443`; ports 80 and 443 stay free for the front nginx. If nginx runs on a
+different host, replace `127.0.0.1` with the stack server's address
+(`172.16.0.5`).
 
 The stack keeps its internal certificate and host-based routing, so blue/green
 releases, LAN access, and the application health checks do not change.
