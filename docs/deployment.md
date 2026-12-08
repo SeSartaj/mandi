@@ -10,7 +10,9 @@ access to stored records.
 `compose.yml` is the only stack definition. It runs both applications in one
 Compose project: Mandi (PostgreSQL, Django, React, collection and registry sync workers, Caddy)
 and ODK Central (PostgreSQL 14, service, nginx, Enketo, pyxform, mail, Redis,
-secrets). Caddy terminates HTTPS for both hostnames. Only Caddy publishes ports.
+secrets). Caddy routes internal traffic. The published ports are controlled by
+`BIND_ADDRESS`: production binds to `127.0.0.1` so a host nginx owns ports 80
+and 443 (see [Host nginx entrypoint](#host-nginx-entrypoint)).
 
 Central keeps its own database, volumes, and runtime configuration. Mandi talks
 to it exclusively through Central's authenticated HTTP API, so either side can
@@ -293,6 +295,27 @@ provisioning/revocation, merges, publishing, and MFA changes are recorded in
   last successful run and error text for each worker.
 - The `backups` health check fails when the last snapshot is older than twice the
   interval.
+
+## Host nginx entrypoint
+
+The public entrypoint can be nginx on the host instead of the Compose proxy.
+With `BIND_ADDRESS=127.0.0.1`, Docker publishes the stack only on loopback
+(`127.0.0.1:80` and `127.0.0.1:443`) and leaves the public ports free. Host nginx
+terminates Let's Encrypt TLS and forwards by hostname to the stack's internal
+router, so blue/green releases, the LAN Central route, and the application
+health checks keep working unchanged.
+
+Configuration, bootstrap steps, and certificate commands are in
+[`deploy/nginx/`](../deploy/nginx/README.md):
+
+- `mandi-http.conf` — temporary HTTP-only config used to obtain the first
+  certificates.
+- `mandi.conf` — full TLS config for `inspection.afda.gov.af` and
+  `collect.inspection.afda.gov.af`, plus the default port-80 server that serves
+the Central API to phones on the LAN.
+
+Keep `BIND_ADDRESS=127.0.0.1` while nginx is installed on the host; otherwise
+nginx cannot bind ports 80/443.
 
 ## Prebuilt release images
 
