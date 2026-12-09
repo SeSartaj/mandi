@@ -661,9 +661,13 @@ def sync_registry_record(actor, source, kind, record):
         link.save(update_fields=["details", "last_synced_at"])
         return "skipped" if mapping == "conflict" else "updated"
     # A related identity already connected elsewhere means the same facility is
-    # already represented; upstream duplicates must not fail on every pass.
-    if _related_identity_connected(record):
+    # already represented. Licensing is authoritative: attach it to that
+    # establishment and demote the Survey/archive link to secondary.
+    related, ambiguous = _related_establishment(record)
+    if ambiguous:
         return "skipped"
+    if source == "licensing" and related is not None:
+        return _link_licensing_to_existing(actor, related, kind, record)
     obj = save_establishment(actor, dict(_resolve_identity(record, source), kind=kind))
     try:
         with transaction.atomic():
@@ -679,13 +683,47 @@ def sync_registry_record(actor, source, kind, record):
     return "created"
 
 
-def _related_identity_connected(record):
-    """True when another establishment already owns a related registry identity."""
+def _related_establishment(record):
+    """Find the establishment already connected to this record's related IDs."""
+    found = {}
     for related_source, related_id in (record.get("external_mappings") or {}).items():
-        if related_source in {"archive", "survey"} and related_id:
-            if SourceLink.objects.filter(source=related_source, external_id=str(related_id)).exists():
-                return True
-    return False
+        if related_source not in {"archive", "survey"} or not related_id:
+            continue
+        link = SourceLink.objects.filter(source=related_source, external_id=str(related_id)).select_related("establishment").first()
+        if link:
+            found[link.establishment_id] = link.establishment
+    if len(found) > 1:
+        return None, True
+    return (next(iter(found.values())), False) if found else (None, False)
+
+
+def _link_licensing_to_existing(actor, obj, kind, record):
+    """Make the Licensing record the primary identity of an existing facility."""
+    obj = Establishment.objects.select_for_update().get(pk=obj.pk)
+    if obj.kind_id != kind:
+        return "skipped"
+    if obj.source_links.filter(source="licensing").exists():
+        # A different Licensing identity already owns this establishment.
+        return "skipped"
+    with transaction.atomic():
+        identity = _resolve_identity(record, "licensing", obj)
+        obj.source_links.filter(is_primary=True).update(is_primary=False)
+        _apply_identity(obj, identity)
+        obj.updated_by = actor
+        try:
+            obj.full_clean()
+        except ModelValidationError as exc:
+            raise ValidationError("The registry identity is incomplete or invalid.") from exc
+        obj.save()
+        SourceLink.objects.create(
+            establishment=obj, source="licensing", external_id=str(record["id"]),
+            details=_source_map_details(obj, record), is_primary=True,
+            linked_by=actor, last_synced_at=timezone.now(),
+        )
+        if sync_related_mappings(actor, obj, "licensing", record) == "conflict":
+            transaction.set_rollback(True)
+            return "skipped"
+        return "updated"
 
 
 @transaction.atomic
