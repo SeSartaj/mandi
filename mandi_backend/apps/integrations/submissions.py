@@ -135,7 +135,9 @@ def form_schema(asset):
 
     Returns ``labels`` (question name to label), ``choices`` (question name to
     ``{choice value: label}``), ``types`` (question name to XLSForm type),
-    ``paths`` (question name to submission path) and ``groups`` (group name to label).
+    ``paths`` (question name to submission path), ``groups`` (group name to label),
+    ``repeats`` (repeat group names) and ``repeat_questions`` (question name to the
+    repeat group that contains it).
     """
     content = (asset or {}).get("content") or {}
     survey = content.get("survey") or []
@@ -162,19 +164,31 @@ def form_schema(asset):
     groups = {}
     group_translations = {}
     order = []
+    repeats = []
+    repeat_questions = {}
+    group_stack = []
     for node in survey:
         name = node.get("name")
         if not name:
             continue
         node_type = str(node.get("type") or "")
         if node_type in ("begin_group", "begin_repeat"):
+            group_stack.append((name, node_type == "begin_repeat"))
+            if node_type == "begin_repeat":
+                repeats.append(name)
             groups[name] = first_label(node.get("label"))
             translations = _label_translations(node)
             if translations:
                 group_translations[name] = translations
             continue
         if node_type in ("end_group", "end_repeat"):
+            if group_stack:
+                group_stack.pop()
             continue
+
+        enclosing = next((group for group, is_repeat in reversed(group_stack) if is_repeat), "")
+        if enclosing:
+            repeat_questions[name] = enclosing
 
         order.append(name)
         labels[name] = first_label(node.get("label"))
@@ -208,6 +222,8 @@ def form_schema(asset):
         "groups": groups,
         "group_translations": group_translations,
         "order": order,
+        "repeats": repeats,
+        "repeat_questions": repeat_questions,
     }
 
 
@@ -232,10 +248,10 @@ def form_schema_from_xlsform(checklist):
         sheet = workbook[sheet_name]
         header_row = None
         headers = []
-        for row_number, values in enumerate(
-            sheet.iter_rows(min_row=1, max_row=min(sheet.max_row, 10), values_only=True),
-            start=1,
-        ):
+        # Read-only sheets can report no dimensions, so scan the first rows only.
+        for row_number, values in enumerate(sheet.iter_rows(values_only=True), start=1):
+            if row_number > 10:
+                break
             candidate = [str(value).strip() if value is not None else "" for value in values]
             if required_headers.issubset(candidate):
                 header_row = row_number

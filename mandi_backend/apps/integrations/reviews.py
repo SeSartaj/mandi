@@ -128,6 +128,40 @@ def review_content(data):
     return {key: value for key, value in data.items() if key not in ignored}
 
 
+@transaction.atomic
+def reopen_after_correction(submission, actor, note=""):
+    """A correction always needs a fresh review, even when only a file changed."""
+    submission = CollectionSubmission.objects.select_for_update().get(pk=submission.pk)
+    if submission.review_status == "pending":
+        return submission
+    submission.review_status = "pending"
+    submission.review_revision += 1
+    submission.reviewed_by = None
+    submission.reviewed_at = None
+    submission.review_notes = ""
+    submission.correction_assignee = None
+    submission.correction_due = None
+    submission.save(
+        update_fields=[
+            "review_status",
+            "review_revision",
+            "reviewed_by",
+            "reviewed_at",
+            "review_notes",
+            "correction_assignee",
+            "correction_due",
+        ]
+    )
+    SubmissionReview.objects.create(
+        submission=submission,
+        status="pending",
+        reviewer=actor,
+        notes=note or "Corrected in Mandi; a new quality review is required.",
+        revision=submission.review_revision,
+    )
+    return submission
+
+
 def update_synced_submission(deployment, identity, defaults):
     """Serialize imports with decisions; changed answers invalidate prior review."""
     with transaction.atomic():
@@ -157,6 +191,9 @@ def update_synced_submission(deployment, identity, defaults):
             submission.reviewed_by = None
             submission.reviewed_at = None
             submission.review_notes = ""
+            # The requested correction is satisfied by the new data.
+            submission.correction_assignee = None
+            submission.correction_due = None
         same_establishment = submission.establishment_id == getattr(defaults["establishment"], "pk", None)
         for key, value in defaults.items():
             if key == "establishment_snapshot" and same_establishment and submission.establishment_snapshot:

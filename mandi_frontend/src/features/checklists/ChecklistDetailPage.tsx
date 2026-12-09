@@ -1,6 +1,6 @@
 import { ReviewStatusBadge } from "@/features/submissions/ReviewStatusBadge";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, RefreshCw, Search } from "lucide-react";
+import { ClipboardCheck, ExternalLink, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
@@ -10,10 +10,11 @@ import { PageSection } from "@/components/PageSection";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
 import AppTable from "@/components/public/AppTable";
-import AppTitle from "@/components/public/AppTitle";
+import PageHeader from "@/components/public/PageHeader";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { DeploymentBadge } from "./DeploymentBadge";
 import { Badge } from "@/components/ui/badge";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -102,33 +103,32 @@ export default function ChecklistDetailPage() {
 
   return (
     <div className="space-y-6">
-      <AppTitle
+      <PageHeader
+        icon={<ClipboardCheck aria-hidden="true" />}
         title={data.name}
-        description={
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <code>{data.code}</code>
-            <DeploymentBadge status={data.collection.status} />
-          </span>
+        badge={<DeploymentBadge status={data.collection.status} />}
+        description={<code>{data.code}</code>}
+        actions={
+          <Can permission="inspections.deploy_checklist">
+            <Button
+              variant="outline"
+              disabled={sync.isPending || !data.collection.form_id}
+              onClick={() => runSync()}
+            >
+              <RefreshCw />
+              {sync.isPending ? t("Syncing…") : t("Sync submissions")}
+            </Button>
+          </Can>
         }
-        others={
-          <div className="inline-actions">
-            {data.collection.url ? (
-              <a className="text-link" href={data.collection.url} target="_blank" rel="noreferrer">
+        menu={
+          data.collection.url ? (
+            <DropdownMenuItem asChild>
+              <a href={data.collection.url} target="_blank" rel="noreferrer">
                 <ExternalLink className="size-4" />
                 {t("Open collection service")}
               </a>
-            ) : null}
-            <Can permission="inspections.deploy_checklist">
-              <Button
-                variant="outline"
-                disabled={sync.isPending || !data.collection.form_id}
-                onClick={() => runSync()}
-              >
-                <RefreshCw />
-                {sync.isPending ? t("Syncing…") : t("Sync submissions")}
-              </Button>
-            </Can>
-          </div>
+            </DropdownMenuItem>
+          ) : undefined
         }
       />
 

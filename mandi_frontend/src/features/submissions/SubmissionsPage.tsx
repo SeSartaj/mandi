@@ -3,27 +3,28 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  ChevronDown,
   Filter,
-  Search,
+  FileStack,
   SlidersHorizontal,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
-import { PageSection } from "@/components/PageSection";
-import { AppErrorState } from "@/components/public/AppErrorState";
-import { AppLoader } from "@/components/public/AppLoader";
+import ListPage, {
+  type ListFilterChip,
+  ListFilterField,
+  ListFilters,
+  ListFiltersButton,
+  ListSearch,
+} from "@/components/public/ListPage";
 import { Select } from "@/components/ui/custom/Select";
-import AppTable from "@/components/public/AppTable";
-import AppTitle from "@/components/public/AppTitle";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTableColumnSettings } from "@/components/ui/data-table-column-settings";
 import { Input } from "@/components/ui/input";
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableCell, TableHead, TableRow } from "@/components/ui/table";
 import { SimpleDatePicker } from "@/components/ui/custom/CustomDatePickerType";
 import { useEstablishmentKinds } from "@/features/establishments/registry";
 import { useApiQuery } from "@/features/shared/api";
@@ -37,14 +38,7 @@ import { useLocaleStore } from "@/store/locale";
 import { ReviewStatusBadge } from "./ReviewStatusBadge";
 import { REVIEW_LABELS } from "./review-status";
 import SubmissionComparison from "./SubmissionComparison";
-import {
-  api,
-  errorMessage,
-  type Checklist,
-  type ChecklistQuestion,
-  type Page,
-  type Submission,
-} from "@/lib/api";
+import { api, type Checklist, type ChecklistQuestion, type Page, type Submission } from "@/lib/api";
 
 const SubmissionLocationMap = lazy(() => import("./SubmissionLocationMap"));
 
@@ -76,6 +70,23 @@ function scoreVariant(percent: number | null | undefined) {
   return "destructive" as const;
 }
 
+function RetryLink({
+  error,
+  label,
+  onRetry,
+}: {
+  error: unknown;
+  label: string;
+  onRetry: () => void;
+}) {
+  if (!error) return null;
+  return (
+    <button type="button" className="text-destructive text-xs underline" onClick={onRetry}>
+      {label}
+    </button>
+  );
+}
+
 export default function SubmissionsPage() {
   const { t } = useTranslation();
   const selectedLocale = useLocaleStore((state) => state.locale);
@@ -99,6 +110,8 @@ export default function SubmissionsPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [advanced, setAdvanced] = useState(
     Boolean(
+      kind ||
+      reviewStatus ||
       establishmentId ||
       checklistId ||
       submitter ||
@@ -231,8 +244,8 @@ export default function SubmissionsPage() {
   const count = submissions.data?.count ?? 0;
   const activeAnswerFilters = Object.keys(answerParams).length;
   const advancedCount =
-    [establishmentId, checklistId, submitter, dateFrom, dateTo].filter(Boolean).length +
-    activeAnswerFilters;
+    [kind, reviewStatus, establishmentId, checklistId, submitter, dateFrom, dateTo].filter(Boolean)
+      .length + activeAnswerFilters;
   const filtersActive = Boolean(
     search ||
     kind ||
@@ -244,6 +257,75 @@ export default function SubmissionsPage() {
     dateTo ||
     activeAnswerFilters,
   );
+
+  const establishmentLabel = establishmentId
+    ? (establishments.data?.find((item) => item.name === establishmentId)?.label ?? establishmentId)
+    : "";
+  const checklistLabel = checklistId
+    ? (checklists.data?.find((item) => String(item.id) === checklistId)?.name ?? checklistId)
+    : "";
+  const submitterLabel = submitter
+    ? (submitters.data?.submitters.find((item) => item.id === submitter)?.name ?? submitter)
+    : "";
+  const activeFilters: ListFilterChip[] = [
+    ...(kind ? [{ key: "establishment_kind", label: t("Type"), value: t(choiceLabel(kind)) }] : []),
+    ...(reviewStatus
+      ? [
+          {
+            key: "review_status",
+            label: t("Quality review"),
+            value: t(REVIEW_LABELS[reviewStatus as keyof typeof REVIEW_LABELS] ?? reviewStatus),
+          },
+        ]
+      : []),
+    ...(establishmentId
+      ? [{ key: "establishment_id", label: t("Establishment"), value: establishmentLabel }]
+      : []),
+    ...(checklistId ? [{ key: "checklist_id", label: t("Checklist"), value: checklistLabel }] : []),
+    ...(submitter ? [{ key: "submitter", label: t("Submitted by"), value: submitterLabel }] : []),
+    ...(dateFrom ? [{ key: "date_from", label: t("From date"), value: dateFrom }] : []),
+    ...(dateTo ? [{ key: "date_to", label: t("To date"), value: dateTo }] : []),
+    ...(activeAnswerFilters
+      ? [
+          {
+            key: "answers",
+            label: t("Column filters"),
+            value: String(activeAnswerFilters),
+          },
+        ]
+      : []),
+  ];
+
+  const clearAllFilters = () => {
+    const next: Record<string, string> = {
+      search: "",
+      review_status: "",
+      establishment_kind: "",
+      establishment_id: "",
+      checklist_id: "",
+      submitter: "",
+      date_from: "",
+      date_to: "",
+    };
+    for (const key of Object.keys(answerParams)) next[key] = "";
+    setAnswerFilters({});
+    update(next);
+  };
+
+  const removeFilter = (key: string) => {
+    if (key === "answers") {
+      clearAnswerFilters();
+      return;
+    }
+    if (key === "checklist_id") {
+      const next: Record<string, string> = { checklist_id: "", establishment_id: "" };
+      for (const param of Object.keys(answerParams)) next[param] = "";
+      setAnswerFilters({});
+      update(next);
+      return;
+    }
+    update({ [key]: "" });
+  };
 
   const columnOptions = [
     { key: "__submitted", label: t("Submitted") },
@@ -371,48 +453,77 @@ export default function SubmissionsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <AppTitle
-        title={t("Submissions")}
-        description={
-          checklistId
-            ? t(
-                "Each question is a column. Choose columns, filter by answers, or narrow to one establishment.",
-              )
-            : t("All collected forms. Choose a checklist to show one column per question.")
-        }
-        others={
-          establishmentId && checklistId ? (
-            <SubmissionComparison
-              key={`${establishmentId}:${checklistId}`}
-              establishmentId={establishmentId}
-              checklistId={Number(checklistId)}
-              checklistName={
-                checklists.data?.find((item) => String(item.id) === checklistId)?.name ??
-                t("Checklist")
-              }
-              initialSubmissions={rows}
-            />
-          ) : null
-        }
-      />
-
-      <PageSection>
+    <ListPage
+      title={t("Submissions")}
+      description={
+        checklistId
+          ? t(
+              "Each question is a column. Choose columns, filter by answers, or narrow to one establishment.",
+            )
+          : t("All collected forms. Choose a checklist to show one column per question.")
+      }
+      icon={<FileStack aria-hidden="true" />}
+      actions={
+        establishmentId && checklistId ? (
+          <SubmissionComparison
+            key={`${establishmentId}:${checklistId}`}
+            establishmentId={establishmentId}
+            checklistId={Number(checklistId)}
+            checklistName={
+              checklists.data?.find((item) => String(item.id) === checklistId)?.name ??
+              t("Checklist")
+            }
+            initialSubmissions={rows}
+          />
+        ) : undefined
+      }
+      onRefresh={() => void submissions.refetch()}
+      refreshing={submissions.isFetching}
+      search={
+        <ListSearch
+          value={search}
+          onChange={(value) => update({ search: value }, true, true)}
+          placeholder={t("Search by establishment or submission id")}
+          label={t("Search submissions")}
+        />
+      }
+      toolbarActions={
+        <>
+          <DataTableColumnSettings
+            columns={columnOptions}
+            visibleColumns={visible}
+            onChange={setVisible}
+            onReset={() => setVisible(defaultColumns)}
+            labels={{
+              button: t("Columns"),
+              title: t("Choose columns"),
+              reset: t("Show all columns"),
+              moveUp: t("Move column up"),
+              moveDown: t("Move column down"),
+            }}
+            idPrefix="submission-column"
+            iconOnly
+          />
+          <ListFiltersButton
+            open={advanced}
+            onToggle={() => setAdvanced((value) => !value)}
+            controls="submission-advanced-filters"
+            count={advancedCount}
+          />
+        </>
+      }
+      activeFilters={activeFilters}
+      onRemoveFilter={removeFilter}
+      onClearFilters={clearAllFilters}
+      filtersOpen={advanced}
+      filtersId="submission-advanced-filters"
+      filters={
         <div className="space-y-4">
-          <div className="space-y-4 rounded-lg border p-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative min-w-0 flex-1 basis-60">
-                <Search className="text-muted-foreground absolute start-3 top-1/2 size-4 -translate-y-1/2" />
-                <Input
-                  className="ps-9"
-                  value={search}
-                  onChange={(event) => update({ search: event.target.value }, true, true)}
-                  aria-label={t("Search submissions")}
-                  placeholder={t("Search by establishment or submission id")}
-                />
-              </div>
+          <ListFilters>
+            <ListFilterField label={t("Establishment type")}>
               <Select
                 placeholder={t("Establishment type")}
+                className="w-full"
                 value={kind || "__all__"}
                 onChange={(value) => {
                   update({
@@ -425,8 +536,11 @@ export default function SubmissionsPage() {
                   ...kinds.map((value) => ({ value, label: t(choiceLabel(value)) })),
                 ]}
               />
+            </ListFilterField>
+            <ListFilterField label={t("Quality review")}>
               <Select
-                label={t("Quality review")}
+                placeholder={t("Quality review")}
+                className="w-full"
                 value={reviewStatus || "__all__"}
                 onChange={(value) =>
                   update({ review_status: value === "__all__" ? "" : String(value) })
@@ -439,370 +553,265 @@ export default function SubmissionsPage() {
                   })),
                 ]}
               />
-              <Button
-                variant="outline"
-                aria-expanded={advanced}
-                aria-controls="submission-advanced-filters"
-                onClick={() => setAdvanced((value) => !value)}
-              >
-                <SlidersHorizontal />
-                {t("Advanced filters")}
-                <span
-                  className={
-                    advancedCount ? "inline-block min-w-5" : "invisible inline-block min-w-5"
-                  }
-                >
-                  ({advancedCount})
-                </span>
-                <ChevronDown
-                  className={
-                    advanced
-                      ? "size-4 rotate-180 transition-transform"
-                      : "size-4 transition-transform"
-                  }
-                />
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={!filtersActive}
-                onClick={() => {
+            </ListFilterField>
+            <ListFilterField label={t("Establishment")}>
+              <Select
+                id="submission-establishment"
+                placeholder={t("Establishment")}
+                className="w-full"
+                value={establishmentId}
+                busy={establishments.isFetching}
+                onChange={(value) => update({ establishment_id: String(value) })}
+                options={[
+                  { value: "", label: t("All establishments") },
+                  ...(establishments.data ?? []).map((item) => ({
+                    value: item.name,
+                    label: item.label,
+                  })),
+                ]}
+              />
+              <RetryLink
+                error={establishments.error}
+                label={t("Could not load establishments. Retry")}
+                onRetry={() => establishments.refetch()}
+              />
+            </ListFilterField>
+            <ListFilterField label={t("Checklist")}>
+              <Select
+                placeholder={t("Checklist")}
+                className="w-full"
+                value={checklistId || "__all__"}
+                onChange={(value) => {
                   const next: Record<string, string> = {
-                    search: "",
-                    review_status: "",
-                    establishment_kind: "",
+                    checklist_id: value === "__all__" ? "" : String(value),
                     establishment_id: "",
-                    checklist_id: "",
-                    submitter: "",
-                    date_from: "",
-                    date_to: "",
                   };
                   for (const key of Object.keys(answerParams)) next[key] = "";
-                  setAnswerFilters({});
                   update(next);
                 }}
-              >
-                {t("Clear filters")}
-              </Button>
-            </div>
-
-            {advanced && (
-              <div id="submission-advanced-filters" className="space-y-4">
-                <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="submission-establishment"
-                      className="text-muted-foreground block text-xs font-medium"
-                    >
-                      {t("Establishment")}
-                    </label>
-                    <Select
-                      id="submission-establishment"
-                      label={t("Establishment")}
-                      className="w-full"
-                      value={establishmentId}
-                      busy={establishments.isFetching}
-                      onChange={(value) => update({ establishment_id: String(value) })}
-                      options={[
-                        { value: "", label: t("All establishments") },
-                        ...(establishments.data ?? []).map((item) => ({
-                          value: item.name,
-                          label: item.label,
-                        })),
-                      ]}
-                    />
-                    {establishments.error && (
-                      <button
-                        type="button"
-                        className="text-destructive text-xs underline"
-                        onClick={() => establishments.refetch()}
-                      >
-                        {t("Could not load establishments. Retry")}
-                      </button>
-                    )}
-                  </div>
-                  <div className="space-y-1.5">
-                    <span className="text-muted-foreground block text-xs font-medium">
-                      {t("Checklist")}
-                    </span>
-                    <Select
-                      placeholder={t("Checklist")}
-                      className="w-full"
-                      value={checklistId || "__all__"}
-                      onChange={(value) => {
-                        const next: Record<string, string> = {
-                          checklist_id: value === "__all__" ? "" : String(value),
-                          establishment_id: "",
-                        };
-                        for (const key of Object.keys(answerParams)) next[key] = "";
-                        update(next);
-                      }}
-                      options={[
-                        { value: "__all__", label: t("All checklists") },
-                        ...(checklists.data ?? []).map((item) => ({
-                          value: String(item.id),
-                          label: item.name,
-                        })),
-                      ]}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <span className="text-muted-foreground block text-xs font-medium">
-                      {t("Submitted by")}
-                    </span>
-                    <Select
-                      placeholder={t("Submitted by")}
-                      className="w-full"
-                      value={submitter || "__all__"}
-                      onChange={(value) =>
-                        update({ submitter: value === "__all__" ? "" : String(value) })
-                      }
-                      options={[
-                        { value: "__all__", label: t("All submitters") },
-                        ...(submitters.data?.submitters ?? []).map((item) => ({
-                          value: item.id,
-                          label: item.name,
-                        })),
-                      ]}
-                    />
-                    {submitters.error && (
-                      <button
-                        type="button"
-                        className="text-destructive text-xs underline"
-                        onClick={() => submitters.refetch()}
-                      >
-                        {t("Could not load submitters. Retry")}
-                      </button>
-                    )}
-                  </div>
-                  <SimpleDatePicker
-                    label={t("From date")}
-                    value={dateFrom}
-                    initialCalendar={calendar}
-                    saveInCalendar="miladi"
-                    onChange={(value) => update({ date_from: value })}
-                    containerClassName="w-full"
-                  />
-                  <SimpleDatePicker
-                    label={t("To date")}
-                    value={dateTo}
-                    initialCalendar={calendar}
-                    saveInCalendar="miladi"
-                    onChange={(value) => update({ date_to: value })}
-                    error={datesValid ? undefined : t("End date must be on or after start date.")}
-                    containerClassName="w-full"
-                  />
-                </div>
-                <Button
-                  variant="outline"
-                  aria-expanded={filtersOpen}
-                  aria-controls="submission-column-filters"
-                  onClick={() => setFiltersOpen((value) => !value)}
-                  disabled={!questionList.length}
-                >
-                  <SlidersHorizontal /> {t("Column filters")}{" "}
-                  {activeAnswerFilters ? ` (${activeAnswerFilters})` : null}
-                </Button>
-                {filtersOpen && questionList.length ? (
-                  <div id="submission-column-filters" className="space-y-3 border-t pt-4">
-                    <p className="text-muted-foreground text-sm">
-                      {t("Filter submissions by the answers in each column.")}
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {questionList.map((question) => (
-                        <div key={question.name} className="space-y-1.5">
-                          <label
-                            className="block text-xs font-medium"
-                            htmlFor={`answer-filter-${question.name}`}
-                          >
-                            {questionLabel(question)}
-                            {question.group ? (
-                              <span className="text-muted-foreground">
-                                {" "}
-                                · {questionGroup(question)}
-                              </span>
-                            ) : null}
-                          </label>
-                          <Input
-                            id={`answer-filter-${question.name}`}
-                            value={answerFilters[question.name] ?? ""}
-                            onChange={(event) =>
-                              setAnswerFilters((previous) => ({
-                                ...previous,
-                                [question.name]: event.target.value,
-                              }))
-                            }
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter") applyAnswerFilters();
-                            }}
-                            placeholder={t("Filter by answer")}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" onClick={applyAnswerFilters}>
-                        <Filter />
-                        {t("Apply column filters")}
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={clearAnswerFilters}>
-                        {t("Clear column filters")}
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-end">
-            <DataTableColumnSettings
-              columns={columnOptions}
-              visibleColumns={visible}
-              onChange={setVisible}
-              onReset={() => setVisible(defaultColumns)}
-              labels={{
-                button: t("Columns"),
-                title: t("Choose columns"),
-                reset: t("Show all columns"),
-                moveUp: t("Move column up"),
-                moveDown: t("Move column down"),
-              }}
-              idPrefix="submission-column"
+                options={[
+                  { value: "__all__", label: t("All checklists") },
+                  ...(checklists.data ?? []).map((item) => ({
+                    value: String(item.id),
+                    label: item.name,
+                  })),
+                ]}
+              />
+            </ListFilterField>
+            <ListFilterField label={t("Submitted by")}>
+              <Select
+                placeholder={t("Submitted by")}
+                className="w-full"
+                value={submitter || "__all__"}
+                onChange={(value) =>
+                  update({ submitter: value === "__all__" ? "" : String(value) })
+                }
+                options={[
+                  { value: "__all__", label: t("All submitters") },
+                  ...(submitters.data?.submitters ?? []).map((item) => ({
+                    value: item.id,
+                    label: item.name,
+                  })),
+                ]}
+              />
+              <RetryLink
+                error={submitters.error}
+                label={t("Could not load submitters. Retry")}
+                onRetry={() => submitters.refetch()}
+              />
+            </ListFilterField>
+          </ListFilters>
+          <ListFilters>
+            <SimpleDatePicker
+              label={t("From date")}
+              labelClassName="text-muted-foreground text-xs font-medium"
+              value={dateFrom}
+              initialCalendar={calendar}
+              saveInCalendar="miladi"
+              onChange={(value) => update({ date_from: value })}
+              containerClassName="w-full"
+              hideSupport
             />
-          </div>
-
-          {!datesValid ? (
-            <div role="alert" className="error-box">
-              {t("End date must be on or after start date.")}
-            </div>
-          ) : submissions.isPending ? (
-            <AppLoader label={t("Loading…")} className="py-10" />
-          ) : submissions.error ? (
-            <AppErrorState
-              message={errorMessage(submissions.error)}
-              onRetry={() => submissions.refetch()}
+            <SimpleDatePicker
+              label={t("To date")}
+              labelClassName="text-muted-foreground text-xs font-medium"
+              value={dateTo}
+              initialCalendar={calendar}
+              saveInCalendar="miladi"
+              onChange={(value) => update({ date_to: value })}
+              containerClassName="w-full"
+              hideSupport
             />
-          ) : (
-            <AppTable
-              className={questionList.length ? "min-w-max" : "min-w-[760px]"}
-              pagination={{
-                page,
-                pageSize,
-                totalPages: pageCount(count, pageSize),
-                totalItems: count,
-                onPageChange: setPage,
-                onPageSizeChange: (size) => {
-                  setPageSize(size);
-                  setPage(1);
-                },
-              }}
-            >
-              <TableHeader>
-                <TableRow>
-                  {columns.map((key) => {
-                    const sortField =
-                      key === "__duration" ? "duration" : key === "__score" ? "score" : null;
-                    const active =
-                      sortField && (ordering === sortField || ordering === `-${sortField}`);
-                    const descending = active && ordering.startsWith("-");
-                    const SortIcon = active ? (descending ? ArrowDown : ArrowUp) : ArrowUpDown;
-                    const label = columnOptions.find((option) => option.key === key)?.label ?? key;
-                    return (
-                      <TableHead
-                        key={key}
-                        className="whitespace-nowrap"
-                        aria-sort={
-                          sortField
-                            ? active
-                              ? descending
-                                ? "descending"
-                                : "ascending"
-                              : "none"
-                            : undefined
-                        }
-                      >
-                        {sortField ? (
-                          <button
-                            type="button"
-                            className="focus-visible:ring-ring flex items-center gap-1 rounded-sm py-2 text-start focus-visible:ring-2 focus-visible:outline-none"
-                            onClick={() =>
-                              update({
-                                ordering: active && !descending ? `-${sortField}` : sortField,
-                              })
-                            }
-                            title={
-                              sortField === "duration"
-                                ? t("Includes time outside the form")
-                                : undefined
-                            }
-                          >
-                            {label}
-                            <SortIcon
-                              className={active ? "size-3" : "size-3 opacity-40"}
-                              aria-hidden="true"
-                            />
-                          </button>
-                        ) : (
-                          label
-                        )}
-                      </TableHead>
-                    );
-                  })}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((submission) => (
-                  <TableRow
-                    key={submission.id}
-                    className="hover:bg-muted/50 relative cursor-pointer"
+          </ListFilters>
+          <Button
+            variant="outline"
+            aria-expanded={filtersOpen}
+            aria-controls="submission-column-filters"
+            onClick={() => setFiltersOpen((value) => !value)}
+            disabled={!questionList.length}
+          >
+            <SlidersHorizontal /> {t("Column filters")}{" "}
+            {activeAnswerFilters ? ` (${activeAnswerFilters})` : null}
+          </Button>
+          {filtersOpen && questionList.length ? (
+            <div id="submission-column-filters" className="space-y-3 border-t pt-4">
+              <p className="text-muted-foreground text-sm">
+                {t("Filter submissions by the answers in each column.")}
+              </p>
+              <ListFilters>
+                {questionList.map((question) => (
+                  <ListFilterField
+                    key={question.name}
+                    label={
+                      <>
+                        {questionLabel(question)}
+                        {question.group ? (
+                          <span className="text-muted-foreground">
+                            {" "}
+                            · {questionGroup(question)}
+                          </span>
+                        ) : null}
+                      </>
+                    }
                   >
-                    {columns.map((key, index) =>
-                      key.startsWith("q:") ? (
-                        <TableCell
-                          key={key}
-                          className="max-w-[240px] align-top break-words whitespace-normal"
-                        >
-                          {index === 0 ? (
-                            <Link
-                              aria-label={`${t("Submission")} ${submission.id}`}
-                              className="focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
-                              to={`/submissions/${submission.id}`}
-                            />
-                          ) : null}
-                          {questionValue(submission, answerName(key))}
-                        </TableCell>
-                      ) : (
-                        <TableCell key={key}>
-                          {index === 0 ? (
-                            <Link
-                              aria-label={`${t("Submission")} ${submission.id}`}
-                              className="focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
-                              to={`/submissions/${submission.id}`}
-                            />
-                          ) : null}
-                          {baseCell(key as BaseColumn, submission)}
-                        </TableCell>
-                      ),
-                    )}
-                  </TableRow>
+                    <Input
+                      id={`answer-filter-${question.name}`}
+                      aria-label={questionLabel(question)}
+                      value={answerFilters[question.name] ?? ""}
+                      onChange={(event) =>
+                        setAnswerFilters((previous) => ({
+                          ...previous,
+                          [question.name]: event.target.value,
+                        }))
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") applyAnswerFilters();
+                      }}
+                      placeholder={t("Filter by answer")}
+                    />
+                  </ListFilterField>
                 ))}
-                {rows.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={Math.max(columns.length, 1)}
-                      className="text-muted-foreground py-8 text-center"
-                    >
-                      {filtersActive
-                        ? t("No submissions match these filters.")
-                        : t("No submissions yet. Press Sync submissions to pull new forms.")}
-                    </TableCell>
-                  </TableRow>
-                ) : null}
-              </TableBody>
-            </AppTable>
-          )}
+              </ListFilters>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={applyAnswerFilters}>
+                  <Filter />
+                  {t("Apply column filters")}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={clearAnswerFilters}>
+                  {t("Clear column filters")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </div>
-      </PageSection>
-    </div>
+      }
+      head={
+        <>
+          {columns.map((key) => {
+            const sortField =
+              key === "__duration" ? "duration" : key === "__score" ? "score" : null;
+            const active = sortField && (ordering === sortField || ordering === `-${sortField}`);
+            const descending = active && ordering.startsWith("-");
+            const SortIcon = active ? (descending ? ArrowDown : ArrowUp) : ArrowUpDown;
+            const label = columnOptions.find((option) => option.key === key)?.label ?? key;
+            return (
+              <TableHead
+                key={key}
+                className="whitespace-nowrap"
+                aria-sort={
+                  sortField
+                    ? active
+                      ? descending
+                        ? "descending"
+                        : "ascending"
+                      : "none"
+                    : undefined
+                }
+              >
+                {sortField ? (
+                  <button
+                    type="button"
+                    className="focus-visible:ring-ring flex items-center gap-1 rounded-sm py-2 text-start focus-visible:ring-2 focus-visible:outline-none"
+                    onClick={() =>
+                      update({
+                        ordering: active && !descending ? `-${sortField}` : sortField,
+                      })
+                    }
+                    title={
+                      sortField === "duration" ? t("Includes time outside the form") : undefined
+                    }
+                  >
+                    {label}
+                    <SortIcon
+                      className={active ? "size-3" : "size-3 opacity-40"}
+                      aria-hidden="true"
+                    />
+                  </button>
+                ) : (
+                  label
+                )}
+              </TableHead>
+            );
+          })}
+        </>
+      }
+      colSpan={Math.max(columns.length, 1)}
+      loading={submissions.isPending}
+      error={
+        !datesValid ? new Error(t("End date must be on or after start date.")) : submissions.error
+      }
+      onRetry={() => void submissions.refetch()}
+      empty={rows.length === 0}
+      emptyMessage={
+        filtersActive
+          ? t("No submissions match these filters.")
+          : t("No submissions yet. Press Sync submissions to pull new forms.")
+      }
+      tableClassName={questionList.length ? "min-w-max" : "min-w-[880px]"}
+      pagination={{
+        page,
+        pageSize,
+        totalPages: pageCount(count, pageSize),
+        totalItems: count,
+        onPageChange: setPage,
+        onPageSizeChange: (size) => {
+          setPageSize(size);
+          setPage(1);
+        },
+      }}
+    >
+      {rows.map((submission) => (
+        <TableRow key={submission.id} className="hover:bg-muted/50 relative cursor-pointer">
+          {columns.map((key, index) =>
+            key.startsWith("q:") ? (
+              <TableCell
+                key={key}
+                className="max-w-[240px] align-top break-words whitespace-normal"
+              >
+                {index === 0 ? (
+                  <Link
+                    aria-label={`${t("Submission")} ${submission.id}`}
+                    className="focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
+                    to={`/submissions/${submission.id}`}
+                  />
+                ) : null}
+                {questionValue(submission, answerName(key))}
+              </TableCell>
+            ) : (
+              <TableCell key={key}>
+                {index === 0 ? (
+                  <Link
+                    aria-label={`${t("Submission")} ${submission.id}`}
+                    className="focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
+                    to={`/submissions/${submission.id}`}
+                  />
+                ) : null}
+                {baseCell(key as BaseColumn, submission)}
+              </TableCell>
+            ),
+          )}
+        </TableRow>
+      ))}
+    </ListPage>
   );
 }

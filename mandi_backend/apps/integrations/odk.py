@@ -74,12 +74,35 @@ def request(method, path, **kwargs):
         if response.is_redirect:
             raise CollectionError("Central returned a redirect. Check ODK_BASE_URL.")
         return response
+    except requests.Timeout as exc:
+        raise CollectionError(
+            "ODK Central timed out. Check the server and network, then retry."
+        ) from exc
+    except requests.ConnectionError as exc:
+        raise CollectionError(
+            "ODK Central is unreachable from Mandi. Check ODK_BASE_URL, DNS and "
+            "network connectivity."
+        ) from exc
     except requests.RequestException as exc:
         # Never echo URLs, response bodies, or credentials into API errors.
-        status = exc.response.status_code if exc.response is not None else "unreachable"
-        raise CollectionError(
-            f"Central request failed ({status}). Check connectivity and service account permissions."
-        ) from exc
+        status = exc.response.status_code if exc.response is not None else None
+        if status == 401:
+            message = (
+                "ODK Central rejected the service account credentials (401). "
+                "Check ODK_EMAIL and ODK_PASSWORD."
+            )
+        elif status == 403:
+            message = (
+                "The ODK service account is not allowed to perform this action (403)."
+            )
+        elif status:
+            message = f"ODK Central returned an error ({status})."
+        else:
+            message = (
+                "ODK Central request failed. Check connectivity and service "
+                "account permissions."
+            )
+        raise CollectionError(message) from exc
 
 
 def form_path(project, form_id):
@@ -105,15 +128,98 @@ class OdkProvider:
             return None
         return f"{settings.ODK_PUBLIC_URL.rstrip('/')}/projects/{deployment.project_id}/forms/{quote(deployment.form_id, safe='')}"
 
-    def open_attachment(self, deployment, submission_id, filename):
+    def open_attachment(self, deployment, submission_id, filename, version=None):
         path = (
             form_path(deployment.project_id, deployment.form_id)
             + "/submissions/"
             + quote(submission_id, safe="")
-            + "/attachments/"
-            + quote(filename, safe="")
         )
+        if version:
+            # Central keeps every published version and its own attachments.
+            path += "/versions/" + quote(version, safe="")
+        path += "/attachments/" + quote(filename, safe="")
         return request("GET", path, stream=True)
+
+    @staticmethod
+    def _submission_path(deployment, submission_id):
+        return (
+            form_path(deployment.project_id, deployment.form_id)
+            + "/submissions/"
+            + quote(submission_id, safe="")
+        )
+
+    def submission_xml(self, deployment, submission_id):
+        """Current version of a submission as XML, for editing."""
+        return request(
+            "GET", self._submission_path(deployment, submission_id) + ".xml"
+        ).text
+
+    def form_definition(self, deployment):
+        """Published form XML, used to re-run the form's own calculations."""
+        return request(
+            "GET", form_path(deployment.project_id, deployment.form_id) + ".xml"
+        ).text
+
+    def submission_version(self, deployment, submission_id):
+        """Instance ID of the current submission version (edit precondition)."""
+        payload = request(
+            "GET", self._submission_path(deployment, submission_id)
+        ).json()
+        version = payload.get("currentVersion") or {}
+        return str(version.get("instanceId") or "")
+
+    def update_submission(self, deployment, submission_id, xml):
+        """Publish a new submission version; ``deprecatedID`` must be current."""
+        response = request(
+            "PUT",
+            self._submission_path(deployment, submission_id),
+            data=xml.encode("utf-8"),
+            headers={"Content-Type": "application/xml"},
+        )
+        try:
+            return response.json()
+        except ValueError:
+            return {}
+
+    def upload_attachment(
+        self, deployment, submission_id, filename, content, content_type=None
+    ):
+        """Replace the binary for an expected attachment of the current version."""
+        return request(
+            "POST",
+            self._submission_path(deployment, submission_id)
+            + "/attachments/"
+            + quote(filename, safe=""),
+            data=content,
+            headers={"Content-Type": content_type or "application/octet-stream"},
+        )
+
+    def submission(self, deployment, submission_id):
+        """One projected OData row, used to refresh Mandi right after an edit."""
+        from urllib.parse import urlencode
+
+        escaped = submission_id.replace("'", "''")
+        path = (
+            form_path(deployment.project_id, deployment.form_id)
+            + ".svc/Submissions?"
+            + urlencode({"$filter": f"__id eq '{escaped}'", "$top": 1})
+        )
+        payload = request("GET", path).json()
+        for data in payload.get("value", []):
+            identity = data.get("__id")
+            if not identity:
+                continue
+            attachments = request(
+                "GET",
+                self._submission_path(deployment, identity) + "/attachments",
+            ).json()
+            data["_attachments"] = [
+                {"filename": item["name"]}
+                for item in attachments
+                if item.get("exists", True)
+            ]
+            return self.normalize(data)
+        return None
 
     @staticmethod
     def _response(exc):

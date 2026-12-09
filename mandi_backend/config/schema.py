@@ -420,6 +420,18 @@ def openapi_document():
     route("/collection-submissions/{pk}/reviews/", "get", "Quality review decision history", array({"type": "object"}))
     route("/collection-submissions/{pk}/reviews/", "post", "Record a quality review decision (review permission required; stale revision returns 409)", {"type": "object"}, ref("SubmissionReviewInput"))
     route(
+        "/collection-submissions/{pk}/corrections/",
+        "get",
+        "Answers that can be corrected and the correction history",
+        {"type": "object"},
+    )
+    route(
+        "/collection-submissions/{pk}/corrections/",
+        "post",
+        "Publish a corrected submission version upstream (change permission; stale version returns 409)",
+        {"type": "object"},
+    )
+    route(
         "/collection-submissions/{pk}/attachments/{index}/",
         "get",
         "Stream an authorized collection attachment",

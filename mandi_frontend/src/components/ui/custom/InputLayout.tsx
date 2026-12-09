@@ -52,6 +52,8 @@ interface SimpleInputLayoutProps {
   description?: React.ReactNode;
   labelClassName?: string;
   containerClassName?: string;
+  /** Drop the reserved message slot (for compact layouts like filter grids). */
+  hideSupport?: boolean;
   children: React.ReactNode;
 }
 
@@ -63,6 +65,7 @@ export const SimpleInputLayout = ({
   description,
   labelClassName,
   containerClassName,
+  hideSupport = false,
   children,
 }: SimpleInputLayoutProps) => {
   return (
@@ -83,7 +86,15 @@ export const SimpleInputLayout = ({
 
       {children}
 
-      <FieldSupport id={id ? `${id}-error` : undefined} error={error} description={description} />
+      {hideSupport ? (
+        error ? (
+          <p role="alert" className="text-destructive text-xs">
+            {error}
+          </p>
+        ) : null
+      ) : (
+        <FieldSupport id={id ? `${id}-error` : undefined} error={error} description={description} />
+      )}
     </div>
   );
 };

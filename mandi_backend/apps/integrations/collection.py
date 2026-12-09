@@ -360,55 +360,65 @@ def sync(actor, checklist_id=None):
             started = timezone.now()
             for remote in provider(deployment.provider).submissions(deployment):
                 counts["fetched"] += 1
-                identity = remote.submission_id
-                if not identity:
+                if not remote.submission_id:
                     counts["skipped"] += 1
                     continue
-                establishment = None
-                if remote.establishment_id:
-                    establishment = establishment_for_entity(
-                        deployment.project_id, remote.establishment_id
-                    )
-                    if establishment is None:
-                        counts["skipped"] += 1
-                from .reviews import update_synced_submission
-                _submission, created = update_synced_submission(
-                    deployment=deployment,
-                    identity=identity,
-                    defaults={
-                        "establishment": establishment,
-                        "unresolved_entity_id": (remote.establishment_id or "") if establishment is None else "",
-                        "establishment_snapshot": (
-                            {
-                                "id": str(establishment.pk),
-                                "name": establishment.name,
-                                "kind": establishment.kind_id,
-                                "province": (
-                                    establishment.province.name
-                                    if establishment.province
-                                    else ""
-                                ),
-                                "district": (
-                                    establishment.district.name
-                                    if establishment.district
-                                    else ""
-                                ),
-                                "address": establishment.address,
-                            }
-                            if establishment
-                            else {}
-                        ),
-                        "data": remote.data,
-                        "submitted_at": remote.submitted_at,
-                        "form_version": remote.form_version,
-                    },
+                _submission, created, resolved = store_remote_submission(
+                    deployment, remote
                 )
+                if not resolved:
+                    counts["skipped"] += 1
                 counts["created" if created else "updated"] += 1
             deployment.last_synced_at = started
             deployment.save(update_fields=["last_synced_at"])
     except CollectionError as exc:
         raise ValidationError({"collection": str(exc)}) from exc
     return counts
+
+
+def store_remote_submission(deployment, remote):
+    """Upsert one provider submission, returning (submission, created, resolved).
+
+    ``resolved`` is False when the submission names an establishment entity that
+    Mandi cannot resolve yet.
+    """
+    establishment = None
+    if remote.establishment_id:
+        establishment = establishment_for_entity(
+            deployment.project_id, remote.establishment_id
+        )
+    from .reviews import update_synced_submission
+
+    submission, created = update_synced_submission(
+        deployment=deployment,
+        identity=remote.submission_id,
+        defaults={
+            "establishment": establishment,
+            "unresolved_entity_id": (remote.establishment_id or "")
+            if establishment is None
+            else "",
+            "establishment_snapshot": (
+                {
+                    "id": str(establishment.pk),
+                    "name": establishment.name,
+                    "kind": establishment.kind_id,
+                    "province": (
+                        establishment.province.name if establishment.province else ""
+                    ),
+                    "district": (
+                        establishment.district.name if establishment.district else ""
+                    ),
+                    "address": establishment.address,
+                }
+                if establishment
+                else {}
+            ),
+            "data": remote.data,
+            "submitted_at": remote.submitted_at,
+            "form_version": remote.form_version,
+        },
+    )
+    return submission, created, establishment is not None or not remote.establishment_id
 
 
 @transaction.atomic

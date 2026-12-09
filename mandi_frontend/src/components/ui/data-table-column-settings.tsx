@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, RotateCcw, Settings2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Columns3, RotateCcw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,6 +26,8 @@ type DataTableColumnSettingsProps<Key extends string> = {
     moveDown: string;
   };
   idPrefix?: string;
+  /** Render only the settings icon (accessible name comes from `labels.button`). */
+  iconOnly?: boolean;
 };
 
 export function DataTableColumnSettings<Key extends string>({
@@ -35,6 +37,7 @@ export function DataTableColumnSettings<Key extends string>({
   onReset,
   labels,
   idPrefix = "table-column",
+  iconOnly = false,
 }: DataTableColumnSettingsProps<Key>) {
   const orderedColumns = [
     ...visibleColumns.map((key) => columns.find((column) => column.key === key)).filter(Boolean),
@@ -58,9 +61,16 @@ export function DataTableColumnSettings<Key extends string>({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className="gap-2">
-          <Settings2 className="size-4" />
-          {labels.button}
+        <Button
+          type="button"
+          variant="outline"
+          size={iconOnly ? "icon" : "default"}
+          className={iconOnly ? "shrink-0" : "gap-2"}
+          aria-label={iconOnly ? labels.button : undefined}
+          title={iconOnly ? labels.button : undefined}
+        >
+          <Columns3 className="size-4" />
+          {!iconOnly && labels.button}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">

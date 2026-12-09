@@ -1,3 +1,4 @@
+import json
 import math
 
 from apps.accounts.services import require, scope_checklists
@@ -59,10 +60,32 @@ class CollectionProjects(APIView):
         return Response({"available": True, "projects": directory, "error": ""})
 
 
+def _media_version(obj):
+    """Cache key for uploads: changes whenever the submission is republished.
+
+    A corrected submission keeps its attachment URLs, so the browser would keep
+    showing the replaced image. The version identifier (which Mandi renews on
+    every correction) makes the URL change with the content.
+    """
+    data = obj.data if isinstance(obj.data, dict) else {}
+    meta = data.get("meta")
+    instance = str(meta.get("instanceID") or "") if isinstance(meta, dict) else ""
+    if not instance:
+        instance = str(data.get("instanceID") or "")
+    if instance:
+        return instance.removeprefix("uuid:")
+    return str(int(obj.synced_at.timestamp())) if obj.synced_at else "0"
+
+
 class CollectionSubmissionSerializer(serializers.Serializer):
+    def __init__(self, *args, with_corrections=False, **kwargs):
+        self.with_corrections = with_corrections
+        super().__init__(*args, **kwargs)
+
     def to_representation(self, obj):
         from apps.integrations.reviews import review_payload
         from apps.integrations.quality import quality_warnings
+        from apps.integrations.corrections import correction_history
         checklist = obj.deployment.checklist
         system = obj.data.get("__system") or {}
         system = system if isinstance(system, dict) else {}
@@ -74,9 +97,11 @@ class CollectionSubmissionSerializer(serializers.Serializer):
         from apps.integrations.submissions import submission_attachments
 
         attachments = submission_attachments(obj.data)
+        media_version = _media_version(obj)
         for item in attachments:
             item["url"] = (
                 f"/collection-submissions/{obj.pk}/attachments/{item['index']}/"
+                f"?v={media_version}"
             )
         display_data = {**data, "_attachments": obj.data.get("_attachments", [])}
         version = obj.deployment.versions.filter(version=obj.form_version).first() if obj.form_version else None
@@ -90,11 +115,11 @@ class CollectionSubmissionSerializer(serializers.Serializer):
             for media in answer.get("media", []):
                 media["url"] = (
                     f"/collection-submissions/{obj.pk}/attachments/{media['index']}/"
+                    f"?v={media_version}"
                 )
         return {
             "review": review_payload(obj),
-            "quality_warnings": quality_warnings(obj),
-            "id": obj.pk,
+            "quality_warnings": quality_warnings(obj),            "id": obj.pk,
             "submission_id": obj.submission_id,
             "asset_uid": obj.deployment.form_id,
             "provider": obj.deployment.provider,
@@ -120,6 +145,7 @@ class CollectionSubmissionSerializer(serializers.Serializer):
             "scores": extract_scores(data),
             "answers": answers,
             "attachments": attachments,
+            **({"corrections": correction_history(obj, schema)} if self.with_corrections else {}),
             "form_url": collection.deployment_url(obj.deployment),
             "data": obj.data,
         }
@@ -233,7 +259,8 @@ class CollectionSubmissionDetail(APIView):
     def get(self, request, pk):
         return Response(
             CollectionSubmissionSerializer(
-                get_object_or_404(collection.submissions(request.user), pk=pk)
+                get_object_or_404(collection.submissions(request.user), pk=pk),
+                with_corrections=True,
             ).data
         )
 
@@ -351,6 +378,46 @@ class CollectionAttachment(APIView):
             True, attachment["basename"]
         )
         response["X-Content-Type-Options"] = "nosniff"
+        # The URL carries a version key, so a cached copy is always the right one.
+        response["Cache-Control"] = "private, max-age=31536000, immutable"
+        return response
+
+
+class CollectionCorrectionAttachment(APIView):
+    """A file as it was before a correction replaced it (kept by Central)."""
+
+    def get(self, request, pk, correction_pk, filename):
+        import mimetypes
+        import re
+
+        from django.http import StreamingHttpResponse
+        from django.utils.http import content_disposition_header
+        from rest_framework.exceptions import NotFound
+
+        if not re.fullmatch(r"[^/\\]+", filename) or ".." in filename:
+            raise NotFound("Attachment not found.")
+        obj = get_object_or_404(collection.submissions(request.user), pk=pk)
+        correction = get_object_or_404(obj.corrections, pk=correction_pk)
+        if not correction.previous_version:
+            raise NotFound("This correction has no previous file.")
+        try:
+            upstream = provider(obj.deployment.provider).open_attachment(
+                obj.deployment,
+                obj.submission_id,
+                filename,
+                version=correction.previous_version,
+            )
+        except CollectionError as exc:
+            raise ValidationError(str(exc)) from exc
+        mimetype = mimetypes.guess_type(filename)[0]
+        response = StreamingHttpResponse(
+            _attachment_chunks(upstream),
+            content_type=mimetype or "application/octet-stream",
+        )
+        response["Content-Disposition"] = content_disposition_header(True, filename)
+        response["X-Content-Type-Options"] = "nosniff"
+        # A published version never changes, so the file can be cached for good.
+        response["Cache-Control"] = "private, max-age=31536000, immutable"
         return response
 
 
@@ -372,3 +439,52 @@ class CollectionSubmissionReview(APIView):
         from apps.integrations.reviews import review_submission
         submission = review_submission(request.user, pk, **validated(SubmissionReviewInput, request.data))
         return Response(CollectionSubmissionSerializer(submission).data)
+
+
+def _correction_payload(data):
+    """Accept JSON or multipart; multipart carries ``changes`` as a JSON string."""
+    changes = data.get("changes") or {}
+    if isinstance(changes, str):
+        if not changes.strip():
+            changes = {}
+        else:
+            try:
+                changes = json.loads(changes)
+            except ValueError as exc:
+                raise ValidationError({"changes": "Send changes as a JSON object."}) from exc
+    if not isinstance(changes, dict):
+        raise ValidationError({"changes": "Send changes as a JSON object."})
+    return {
+        "changes": {str(key): value for key, value in changes.items()},
+        "note": str(data.get("note") or ""),
+        "expected_version": str(data.get("expected_version") or ""),
+    }
+
+
+class CollectionSubmissionCorrection(APIView):
+    def get(self, request, pk):
+        from apps.integrations.corrections import correction_form
+
+        return Response(correction_form(request.user, pk))
+
+    def post(self, request, pk):
+        from apps.integrations.corrections import apply_correction
+
+        files = {
+            key[len("file.") :]: value
+            for key, value in request.FILES.items()
+            if key.startswith("file.")
+        }
+        submission, correction = apply_correction(
+            request.user, pk, files=files, **_correction_payload(request.data)
+        )
+        payload = CollectionSubmissionSerializer(submission, with_corrections=True).data
+        payload["correction"] = {
+            "id": correction.pk,
+            "previous_version": correction.previous_version,
+            "new_version": correction.new_version,
+            "changes": correction.changes,
+            "replaced_files": correction.replaced_files,
+            "recalculated_fields": correction.recalculated_fields,
+        }
+        return Response(payload)

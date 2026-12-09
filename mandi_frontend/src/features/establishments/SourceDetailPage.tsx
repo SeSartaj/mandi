@@ -5,9 +5,8 @@ import { Link, useParams } from "react-router";
 
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
-import AppTitle from "@/components/public/AppTitle";
+import PageHeader from "@/components/public/PageHeader";
 import { PageSection } from "@/components/PageSection";
-import { Button } from "@/components/ui/button";
 import { useApiQuery } from "@/features/shared/api";
 import { errorMessage } from "@/lib/api";
 
@@ -28,19 +27,18 @@ export default function SourceDetailPage() {
         <ArrowLeft className="size-4" />
         {t("Establishment")}
       </Link>
-      <AppTitle
+      <PageHeader
+        icon={<RefreshCw aria-hidden="true" />}
         title={data.name}
         description={t(source === "licensing" ? "Licensing" : "Source details")}
-        others={
-          <Button
-            variant="outline"
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
-          >
-            <RefreshCw className="size-4" />
-            {t("Refresh")}
-          </Button>
-        }
+        menuItems={[
+          {
+            id: "refresh",
+            label: t("Refresh"),
+            icon: RefreshCw,
+            onSelect: () => void query.refetch(),
+          },
+        ]}
       />
       <PageSection
         title={t("Source details")}

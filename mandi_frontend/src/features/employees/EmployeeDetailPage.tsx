@@ -8,6 +8,7 @@ import { PageSection } from "@/components/PageSection";
 import { EditButton } from "@/components/public/ActionButton";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
+import PageHeader from "@/components/public/PageHeader";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -74,25 +75,18 @@ export default function EmployeeDetailPage() {
 
   return (
     <div className="space-y-6">
-      <PageSection
-        className="!py-0"
-        headerClassName="py-4"
-        contentClassName="hidden"
-        showDivider={false}
-        headingLevel={1}
-        title={
-          <span className="flex items-center gap-2">
-            <UserRound className="text-muted-foreground size-5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0">{displayName}</span>
-          </span>
+      <PageHeader
+        icon={<UserRound aria-hidden="true" />}
+        title={displayName}
+        badge={
+          <Badge variant={data.is_active ? "default" : "secondary"}>
+            {t(data.is_active ? "Active" : "Inactive")}
+          </Badge>
         }
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
             {data.display_name && <span dir="ltr">{data.email}</span>}
             {data.position ? <span>· {data.position}</span> : null}
-            <Badge variant={data.is_active ? "default" : "secondary"}>
-              {t(data.is_active ? "Active" : "Inactive")}
-            </Badge>
           </span>
         }
         actions={

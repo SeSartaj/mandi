@@ -295,11 +295,45 @@ export type SubmissionReviewEvent = {
   notes: string;
   revision: number;
 };
+export type SubmissionCorrectionChange = {
+  name: string;
+  label: string;
+  label_translations?: Record<string, string>;
+  previous: string | null;
+  current: string;
+};
+export type SubmissionCorrectionFile = {
+  name: string;
+  label: string;
+  filename: string;
+  url: string;
+  kind: MediaKind;
+};
+export type SubmissionCorrectionEntry = {
+  id: number;
+  actor_name: string | null;
+  note: string;
+  created_at: string;
+  previous_version: string;
+  new_version: string;
+  replaced_files: string[];
+  previous_files: SubmissionCorrectionFile[];
+  recalculated_fields: number;
+  changes: SubmissionCorrectionChange[];
+};
 export type Submission = {
   historical_schema_available?: boolean;
   quality_warnings?: string[];
   correction_assignee?: number | null;
   correction_due?: string | null;
+  correction?: {
+    id: number;
+    previous_version: string;
+    new_version: string;
+    changes: Record<string, string>;
+    replaced_files: string[];
+    recalculated_fields: number;
+  };
   review: {
     status: ReviewStatus;
     reviewed_by: number | null;
@@ -310,6 +344,7 @@ export type Submission = {
   };
   id: number;
   asset_uid: string;
+  provider?: string;
   submission_id: string;
   establishment_id: string | null;
   establishment_name: string | null;
@@ -323,6 +358,7 @@ export type Submission = {
   scores: SubmissionScores;
   answers: SubmissionAnswer[];
   attachments: SubmissionAttachment[];
+  corrections?: SubmissionCorrectionEntry[];
   form_url: string | null;
   data: Record<string, unknown>;
 };

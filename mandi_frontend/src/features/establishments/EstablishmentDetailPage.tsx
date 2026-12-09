@@ -28,7 +28,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { Can } from "@/components/Can";
 import { PageSection } from "@/components/PageSection";
-import { ActionsMenu } from "@/components/public/ActionsMenu";
+import PageHeader from "@/components/public/PageHeader";
 import { AppDialog } from "@/components/public/AppDialog";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
@@ -245,7 +245,7 @@ export default function EstablishmentDetailPage() {
   const activeTab = availableTabs.includes(requestedTab) ? requestedTab : "overview";
 
   return (
-    <div className="establishment-profile mx-auto w-full max-w-6xl space-y-6">
+    <div className="establishment-profile w-full space-y-6">
       <div className="print-only print-profile-head">
         <p className="print-brand">
           Afghanistan Food and Drug Authority · Monitoring &amp; inspection
@@ -254,58 +254,42 @@ export default function EstablishmentDetailPage() {
         <p>{profileSubtitle}</p>
       </div>
       <div className="sticky top-0 z-40 print:hidden">
-        <PageSection
-          className="!py-0"
-          title={
-            <span className="flex items-center gap-2">
-              <EstablishmentIcon
-                className="text-muted-foreground size-5 shrink-0"
-                aria-hidden="true"
-              />
-              <span className="min-w-0">{establishment.name}</span>
-            </span>
-          }
+        <PageHeader
+          icon={<EstablishmentIcon aria-hidden="true" />}
+          title={establishment.name}
           description={compactHeader ? undefined : profileSubtitle}
-          headingLevel={1}
-          contentClassName="hidden"
-          showDivider={false}
-          headerClassName={compactHeader ? "py-2" : "py-4"}
-          actions={
-            <ActionsMenu
-              label={t("More actions")}
-              items={[
-                {
-                  id: "edit",
-                  label: t("Edit details"),
-                  icon: Pencil,
-                  disabled: !!establishment.primary_source,
-                  hidden: !permissions.includes("establishments.change_establishment"),
-                  onSelect: () => setEdit(true),
-                },
-                {
-                  id: "print",
-                  label: t("Print profile"),
-                  icon: Printer,
-                  onSelect: () => window.print(),
-                },
-                {
-                  id: "identity",
-                  label: t("Registry identity"),
-                  icon: Fingerprint,
-                  separatorBefore: true,
-                  hidden: !permissions.includes("establishments.view_sourcelink"),
-                  onSelect: () => setIdentityOpen(true),
-                },
-                {
-                  id: "mappings",
-                  label: t("System mappings"),
-                  icon: Link2,
-                  hidden: !permissions.includes("establishments.view_sourcelink"),
-                  onSelect: () => setMappingsOpen(true),
-                },
-              ]}
-            />
-          }
+          className={compactHeader ? "p-2 sm:p-3" : undefined}
+          menuItems={[
+            {
+              id: "edit",
+              label: t("Edit details"),
+              icon: Pencil,
+              disabled: !!establishment.primary_source,
+              hidden: !permissions.includes("establishments.change_establishment"),
+              onSelect: () => setEdit(true),
+            },
+            {
+              id: "print",
+              label: t("Print profile"),
+              icon: Printer,
+              onSelect: () => window.print(),
+            },
+            {
+              id: "identity",
+              label: t("Registry identity"),
+              icon: Fingerprint,
+              separatorBefore: true,
+              hidden: !permissions.includes("establishments.view_sourcelink"),
+              onSelect: () => setIdentityOpen(true),
+            },
+            {
+              id: "mappings",
+              label: t("System mappings"),
+              icon: Link2,
+              hidden: !permissions.includes("establishments.view_sourcelink"),
+              onSelect: () => setMappingsOpen(true),
+            },
+          ]}
         />
       </div>
 

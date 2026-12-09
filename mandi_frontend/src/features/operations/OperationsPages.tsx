@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { BarChart3, ClipboardList, Download, Link2Off, Play, Plus, Printer } from "lucide-react";
+
 import {
   api,
   errorMessage,
@@ -11,9 +13,20 @@ import {
   type Submission,
 } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { PageSection } from "@/components/PageSection";
+import ListPage, { ListRowActions, ListSearch } from "@/components/public/ListPage";
+import { AppDialog } from "@/components/public/AppDialog";
+import { SystemDateTime } from "@/components/public/SystemDateTime";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/custom/Select";
 import { Textarea } from "@/components/ui/textarea";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { pageCount } from "@/features/shared/labels";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useTablePageSize } from "@/hooks/useTablePageSize";
 
 type CoverageRow = {
   id: string;
@@ -40,17 +53,31 @@ type Task = {
 };
 const labelClass = "block space-y-1 text-sm";
 
+const taskStatusVariant = (status: string) => {
+  if (status === "resolved") return "default" as const;
+  if (status === "in_progress") return "orange" as const;
+  return "blue" as const;
+};
+
 export function CoveragePage() {
   const { t } = useTranslation();
   const [year, setYear] = useState(new Date().getFullYear());
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [never, setNever] = useState(false);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useTablePageSize();
   const [targetKind, setTargetKind] = useState("");
   const [visits, setVisits] = useState(1);
   const { permissions } = useSession();
   const client = useQueryClient();
-  const params = { year, search, page, never_inspected: never ? "1" : "0" };
+  const params = {
+    year,
+    search: debouncedSearch,
+    page,
+    page_size: pageSize,
+    never_inspected: never ? "1" : "0",
+  };
   const query = useQuery({
     queryKey: ["coverage", params],
     queryFn: async () => (await api.get<Page<CoverageRow>>("/reports/coverage/", { params })).data,
@@ -91,162 +118,198 @@ export function CoveragePage() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
   });
+
+  const rows = query.data?.results ?? [];
+  const count = query.data?.count ?? 0;
+  const totalPages = pageCount(count, pageSize);
+  const firstRowNumber = (page - 1) * pageSize + 1;
+
   return (
-    <section className="space-y-5">
-      <h1 className="text-2xl font-semibold">{t("Inspection coverage")}</h1>
-      <p>
-        {t(
+    <div className="space-y-6">
+      <ListPage
+        title={t("Inspection coverage")}
+        description={t(
           "Submitted and approved visits are counted separately. Rejected submissions do not satisfy coverage targets.",
         )}
-      </p>
-      <div className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className={labelClass}>
-          <span>{t("Year")}</span>
-          <Input
-            type="number"
-            min="2000"
-            max="2200"
-            value={year}
-            onChange={(e) => {
-              setYear(Number(e.target.value));
-              setPage(1);
-            }}
-          />
-        </label>
-        <label className={labelClass}>
-          <span>{t("Search")}</span>
-          <Input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-          />
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={never}
-            onChange={(e) => {
-              setNever(e.target.checked);
-              setPage(1);
-            }}
-          />{" "}
-          {t("Never inspected this year")}
-        </label>
-        {["csv", "xlsx"].map((format) => (
+        onRefresh={() => void query.refetch()}
+        refreshing={query.isFetching}
+        icon={<BarChart3 aria-hidden="true" />}
+        badge={<Badge variant="secondary">{year}</Badge>}
+        actions={
           <Button
-            key={format}
             variant="outline"
             disabled={download.isPending}
-            onClick={() => download.mutate(format)}
+            onClick={() => download.mutate("csv")}
           >
-            {t("Export")} {format.toUpperCase()}
+            <Download aria-hidden="true" />
+            {t("Export CSV")}
           </Button>
-        ))}
-        <Button variant="outline" onClick={() => window.print()}>
-          {t("Print current page")}
-        </Button>
-      </div>
-      {(query.error || download.error || save.error) && (
-        <p role="alert">{errorMessage(query.error || download.error || save.error)}</p>
-      )}
-      {query.isPending && <p>{t("Loading…")}</p>}
-      <div className="overflow-x-auto">
-        <table className="w-full text-start text-sm">
-          <thead>
-            <tr>
-              {[
-                "Establishment",
-                "Province",
-                "Submitted",
-                "Approved",
-                "Target",
-                "Remaining",
-                "Last visit",
-              ].map((label) => (
-                <th className="border-b p-3 text-start" key={label}>
-                  {t(label)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {query.data?.results.map((row) => (
-              <tr key={row.id}>
-                <td className="border-b p-3">
-                  <Link className="underline" to={`/establishments/${row.id}`}>
-                    {row.name}
-                  </Link>
-                </td>
-                <td>{row.province}</td>
-                <td>{row.submitted}</td>
-                <td>{row.approved}</td>
-                <td>{row.target}</td>
-                <td>{row.remaining}</td>
-                <td>{row.last_visit ? new Date(row.last_visit).toLocaleDateString() : "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {query.data?.count === 0 && <p>{t("No records found.")}</p>}
-      <div className="flex items-center gap-3 print:hidden">
-        <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>
-          {t("Previous")}
-        </Button>
-        <span>
-          {page} · {query.data?.count ?? 0} {t("records")}
-        </span>
-        <Button variant="outline" disabled={!query.data?.next} onClick={() => setPage(page + 1)}>
-          {t("Next")}
-        </Button>
-      </div>
-      <h2 className="text-lg font-semibold">{t("Annual targets")}</h2>
-      <p>
-        {targets.data?.map((row) => `${t(row.kind_id)}: ${row.visits_per_year}`).join(" · ") ||
-          t("Default target: one approved visit per establishment per year.")}
-      </p>
-      {permissions.includes("inspections.change_inspectiontarget") && (
-        <form
-          className="flex flex-wrap items-end gap-3 print:hidden"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save.mutate();
-          }}
-        >
-          <label className={labelClass}>
-            <span>{t("Establishment type")}</span>
-            <select
-              className="rounded border p-2"
-              required
-              value={targetKind}
-              onChange={(e) => setTargetKind(e.target.value)}
+        }
+        menu={
+          <>
+            <DropdownMenuItem
+              disabled={download.isPending}
+              onSelect={() => download.mutate("xlsx")}
             >
-              <option value="">{t("Select")}</option>
-              {types.data?.map((row) => (
-                <option key={row.code} value={row.code}>
-                  {t(row.name)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClass}>
-            <span>{t("Visits per year")}</span>
+              <Download className="size-4" aria-hidden="true" />
+              {t("Export XLSX")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => window.print()}>
+              <Printer className="size-4" aria-hidden="true" />
+              {t("Print")}
+            </DropdownMenuItem>
+          </>
+        }
+        search={
+          <>
+            <ListSearch
+              value={search}
+              onChange={(value) => {
+                setSearch(value);
+                setPage(1);
+              }}
+              placeholder={t("Search establishments")}
+              label={t("Search establishments")}
+            />
             <Input
               type="number"
-              min="1"
-              max="365"
-              value={visits}
-              onChange={(e) => setVisits(Number(e.target.value))}
+              min="2000"
+              max="2200"
+              className="w-28"
+              value={year}
+              aria-label={t("Year")}
+              title={t("Year")}
+              onChange={(event) => {
+                setYear(Number(event.target.value));
+                setPage(1);
+              }}
             />
-          </label>
-          <Button type="submit" disabled={save.isPending}>
-            {t("Save target")}
-          </Button>
-        </form>
-      )}
-    </section>
+            <label className="text-muted-foreground flex h-9 items-center gap-2 rounded-md border px-3 text-sm whitespace-nowrap">
+              <input
+                type="checkbox"
+                className="size-4"
+                checked={never}
+                onChange={(event) => {
+                  setNever(event.target.checked);
+                  setPage(1);
+                }}
+              />
+              {t("Never inspected this year")}
+            </label>
+          </>
+        }
+        head={
+          <>
+            <TableHead className="w-12">{t("#")}</TableHead>
+            <TableHead>{t("Establishment")}</TableHead>
+            <TableHead>{t("Province")}</TableHead>
+            <TableHead className="text-end">{t("Submitted")}</TableHead>
+            <TableHead className="text-end">{t("Approved")}</TableHead>
+            <TableHead className="text-end">{t("Target")}</TableHead>
+            <TableHead className="text-end">{t("Remaining")}</TableHead>
+            <TableHead>{t("Last visit")}</TableHead>
+            <TableHead className="w-12 text-end">
+              <span className="sr-only">{t("Actions")}</span>
+            </TableHead>
+          </>
+        }
+        colSpan={9}
+        loading={query.isPending}
+        error={query.error ?? download.error ?? save.error}
+        onRetry={() => void query.refetch()}
+        empty={rows.length === 0}
+        emptyMessage={t("No records found.")}
+        tableClassName="min-w-[900px]"
+        pagination={{
+          page,
+          pageSize,
+          totalPages,
+          totalItems: count,
+          onPageChange: setPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setPage(1);
+          },
+        }}
+      >
+        {rows.map((row, index) => (
+          <TableRow key={row.id} className="relative cursor-pointer">
+            <TableCell className="text-muted-foreground tabular-nums">
+              {firstRowNumber + index}
+            </TableCell>
+            <TableCell className="font-medium">
+              <Link
+                className="entity-link focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
+                to={`/establishments/${row.id}`}
+              >
+                {row.name}
+              </Link>
+            </TableCell>
+            <TableCell>{row.province || "—"}</TableCell>
+            <TableCell className="text-end tabular-nums">{row.submitted}</TableCell>
+            <TableCell className="text-end tabular-nums">{row.approved}</TableCell>
+            <TableCell className="text-end tabular-nums">{row.target}</TableCell>
+            <TableCell className="text-end tabular-nums">{row.remaining}</TableCell>
+            <TableCell>
+              {row.last_visit ? <SystemDateTime value={row.last_visit.slice(0, 10)} /> : t("Never")}
+            </TableCell>
+            <TableCell className="relative z-10 text-end">
+              <ListRowActions label={t("Actions")}>
+                <DropdownMenuItem asChild>
+                  <Link to={`/establishments/${row.id}`}>{t("Open establishment")}</Link>
+                </DropdownMenuItem>
+              </ListRowActions>
+            </TableCell>
+          </TableRow>
+        ))}
+      </ListPage>
+
+      <PageSection
+        title={t("Annual targets")}
+        description={
+          targets.data?.map((row) => `${t(row.kind_id)}: ${row.visits_per_year}`).join(" · ") ||
+          t("Default target: one approved visit per establishment per year.")
+        }
+      >
+        {permissions.includes("inspections.change_inspectiontarget") && (
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              save.mutate();
+            }}
+          >
+            <label className={labelClass}>
+              <span>{t("Establishment type")}</span>
+              <Select
+                className="w-full"
+                placeholder={t("Select")}
+                value={targetKind}
+                onChange={(value) => setTargetKind(String(value))}
+                options={(types.data ?? []).map((row) => ({
+                  value: row.code,
+                  label: t(row.name),
+                }))}
+              />
+            </label>
+            <label className={labelClass}>
+              <span>{t("Visits per year")}</span>
+              <Input
+                type="number"
+                min="1"
+                max="365"
+                className="w-32"
+                value={visits}
+                onChange={(event) => setVisits(Number(event.target.value))}
+              />
+            </label>
+            <Button type="submit" disabled={!targetKind || save.isPending}>
+              {t("Save target")}
+            </Button>
+          </form>
+        )}
+      </PageSection>
+    </div>
   );
 }
 
@@ -255,7 +318,10 @@ export function WorkPage() {
   const { permissions } = useSession();
   const client = useQueryClient();
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [pageSize, setPageSize] = useTablePageSize();
+  const [status, setStatus] = useState("");
+  const [open, setOpen] = useState(false);
+  const [siteSearch, setSiteSearch] = useState("");
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -264,17 +330,28 @@ export function WorkPage() {
     assignee: "",
     due_date: "",
   });
-  const [resolution, setResolution] = useState<Record<number, string>>({});
+  const [resolving, setResolving] = useState<Task | null>(null);
+  const [resolution, setResolution] = useState("");
   const canCreate = permissions.includes("inspections.add_inspectiontask");
+  const canChange = permissions.includes("inspections.change_inspectiontask");
   const query = useQuery({
-    queryKey: ["tasks", page],
-    queryFn: async () => (await api.get<Page<Task>>("/tasks/", { params: { page } })).data,
+    queryKey: ["tasks", page, pageSize, status],
+    queryFn: async () =>
+      (
+        await api.get<Page<Task>>("/tasks/", {
+          params: { page, page_size: pageSize, status },
+        })
+      ).data,
   });
   const sites = useQuery({
-    queryKey: ["task-sites", search],
-    enabled: canCreate && search.length >= 2,
+    queryKey: ["task-sites", siteSearch],
+    enabled: canCreate && siteSearch.length >= 2,
     queryFn: async () =>
-      (await api.get<Page<Establishment>>("/establishments/", { params: { search } })).data,
+      (
+        await api.get<Page<Establishment>>("/establishments/", {
+          params: { search: siteSearch, page_size: 10 },
+        })
+      ).data,
   });
   const employees = useQuery({
     queryKey: ["task-employees"],
@@ -282,174 +359,317 @@ export function WorkPage() {
     queryFn: async () =>
       (await api.get<Page<Employee>>("/employees/", { params: { page_size: 100 } })).data,
   });
+  const resetForm = () =>
+    setForm({
+      title: "",
+      description: "",
+      kind: "inspection",
+      establishment: "",
+      assignee: "",
+      due_date: "",
+    });
   const create = useMutation({
     mutationFn: () => api.post("/tasks/", form),
     onSuccess: () => {
       client.invalidateQueries({ queryKey: ["tasks"] });
-      setForm({
-        title: "",
-        description: "",
-        kind: "inspection",
-        establishment: "",
-        assignee: "",
-        due_date: "",
-      });
+      resetForm();
+      setSiteSearch("");
+      setOpen(false);
     },
   });
   const update = useMutation({
-    mutationFn: ({ id, status }: { id: number; status: string }) =>
-      api.patch(`/tasks/${id}/`, { status, resolution: resolution[id] || "" }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["tasks"] }),
+    mutationFn: ({
+      id,
+      status: next,
+      resolution: note,
+    }: {
+      id: number;
+      status: string;
+      resolution?: string;
+    }) =>
+      api.patch(`/tasks/${id}/`, {
+        status: next,
+        ...(note === undefined ? {} : { resolution: note }),
+      }),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["tasks"] });
+      setResolving(null);
+      setResolution("");
+    },
   });
+
+  const rows = query.data?.results ?? [];
+  const count = query.data?.count ?? 0;
+  const totalPages = pageCount(count, pageSize);
+  const firstRowNumber = (page - 1) * pageSize + 1;
+
   return (
-    <section className="space-y-5">
-      <h1 className="text-2xl font-semibold">{t("Inspection work")}</h1>
-      {(query.error || create.error || update.error) && (
-        <p role="alert">{errorMessage(query.error || create.error || update.error)}</p>
-      )}
-      {canCreate && (
-        <details className="rounded-lg border p-4">
-          <summary>{t("Create assignment, complaint or follow-up")}</summary>
-          <form
-            className="mt-4 grid gap-3 md:grid-cols-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              create.mutate();
+    <div>
+      <ListPage
+        title={t("Inspection work")}
+        description={t("Assignments, complaints and follow-ups for inspection teams.")}
+        onRefresh={() => void query.refetch()}
+        refreshing={query.isFetching}
+        icon={<ClipboardList aria-hidden="true" />}
+        badge={<Badge variant="secondary">{count.toLocaleString()}</Badge>}
+        actions={
+          canCreate ? (
+            <Button onClick={() => setOpen(true)}>
+              <Plus aria-hidden="true" />
+              {t("New assignment")}
+            </Button>
+          ) : undefined
+        }
+        search={
+          <Select
+            width="w-44"
+            placeholder={t("All statuses")}
+            value={status || "__all__"}
+            onChange={(value) => {
+              setStatus(value === "__all__" ? "" : String(value));
+              setPage(1);
             }}
-          >
-            <label className={labelClass}>
-              <span>{t("Title")}</span>
-              <Input
-                required
-                value={form.title}
-                maxLength={250}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-              />
-            </label>
-            <label className={labelClass}>
-              <span>{t("Kind")}</span>
-              <select
-                className="w-full rounded border p-2"
-                value={form.kind}
-                onChange={(e) => setForm({ ...form, kind: e.target.value })}
-              >
-                {["inspection", "complaint", "follow_up"].map((kind) => (
-                  <option key={kind} value={kind}>
-                    {t(kind)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={labelClass}>
-              <span>{t("Search establishments")}</span>
-              <Input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setForm({ ...form, establishment: "" });
-                }}
-              />
-              <select
-                className="w-full rounded border p-2"
-                required
-                value={form.establishment}
-                onChange={(e) => setForm({ ...form, establishment: e.target.value })}
-              >
-                <option value="">{t("Select")}</option>
-                {sites.data?.results.map((site) => (
-                  <option key={site.id} value={site.id}>
-                    {site.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={labelClass}>
-              <span>{t("Assignee")}</span>
-              <select
-                className="w-full rounded border p-2"
-                required
-                value={form.assignee}
-                onChange={(e) => setForm({ ...form, assignee: e.target.value })}
-              >
-                <option value="">{t("Select")}</option>
-                {employees.data?.results
-                  .filter((row) => row.is_active)
-                  .map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {row.display_name || row.email}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className={labelClass}>
-              <span>{t("Due date")}</span>
-              <Input
-                type="date"
-                required
-                value={form.due_date}
-                onChange={(e) => setForm({ ...form, due_date: e.target.value })}
-              />
-            </label>
-            <label className={labelClass}>
-              <span>{t("Description")}</span>
-              <Textarea
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-              />
-            </label>
-            <Button type="submit" disabled={create.isPending}>
+            options={[
+              { value: "__all__", label: t("All statuses") },
+              { value: "open", label: t("Open") },
+              { value: "in_progress", label: t("In progress") },
+              { value: "resolved", label: t("Resolved") },
+            ]}
+          />
+        }
+        head={
+          <>
+            <TableHead className="w-12">{t("#")}</TableHead>
+            <TableHead>{t("Task")}</TableHead>
+            <TableHead>{t("Establishment")}</TableHead>
+            <TableHead>{t("Assignee")}</TableHead>
+            <TableHead>{t("Due date")}</TableHead>
+            <TableHead>{t("Status")}</TableHead>
+            <TableHead className="w-12 text-end">
+              <span className="sr-only">{t("Actions")}</span>
+            </TableHead>
+          </>
+        }
+        colSpan={7}
+        loading={query.isPending}
+        error={query.error ?? create.error ?? update.error}
+        onRetry={() => void query.refetch()}
+        empty={rows.length === 0}
+        emptyMessage={t("No records found.")}
+        tableClassName="min-w-[820px]"
+        pagination={{
+          page,
+          pageSize,
+          totalPages,
+          totalItems: count,
+          onPageChange: setPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setPage(1);
+          },
+        }}
+      >
+        {rows.map((row, index) => (
+          <TableRow key={row.id}>
+            <TableCell className="text-muted-foreground tabular-nums">
+              {firstRowNumber + index}
+            </TableCell>
+            <TableCell className="max-w-80 whitespace-normal">
+              <span className="text-foreground block font-medium">{row.title}</span>
+              <span className="text-muted-foreground block text-xs">{t(row.kind)}</span>
+              {row.description && (
+                <span className="text-muted-foreground mt-1 line-clamp-2 block text-xs">
+                  {row.description}
+                </span>
+              )}
+              {row.resolution && (
+                <span className="text-muted-foreground mt-1 block text-xs">
+                  {t("Resolution")}: {row.resolution}
+                </span>
+              )}
+            </TableCell>
+            <TableCell>{row.establishment_name || "—"}</TableCell>
+            <TableCell>{row.assignee_name || "—"}</TableCell>
+            <TableCell>
+              <SystemDateTime value={row.due_date} />
+            </TableCell>
+            <TableCell>
+              <Badge variant={taskStatusVariant(row.status)}>{t(row.status)}</Badge>
+            </TableCell>
+            <TableCell className="text-end">
+              <ListRowActions label={t("Actions")}>
+                {canChange && row.status === "open" && (
+                  <DropdownMenuItem
+                    disabled={update.isPending}
+                    onSelect={() => update.mutate({ id: row.id, status: "in_progress" })}
+                  >
+                    <Play aria-hidden="true" className="size-4" />
+                    {t("Start work")}
+                  </DropdownMenuItem>
+                )}
+                {canChange && row.status !== "resolved" && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setResolving(row);
+                      setResolution(row.resolution ?? "");
+                    }}
+                  >
+                    {t("Resolve…")}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link to={`/establishments?search=${encodeURIComponent(row.establishment_name)}`}>
+                    {t("Open establishment")}
+                  </Link>
+                </DropdownMenuItem>
+              </ListRowActions>
+            </TableCell>
+          </TableRow>
+        ))}
+      </ListPage>
+
+      <AppDialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) resetForm();
+        }}
+        title={t("Create assignment, complaint or follow-up")}
+        size="lg"
+      >
+        <form
+          className="grid gap-3 md:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            create.mutate();
+          }}
+        >
+          <label className={labelClass}>
+            <span>{t("Title")}</span>
+            <Input
+              required
+              value={form.title}
+              maxLength={250}
+              onChange={(event) => setForm({ ...form, title: event.target.value })}
+            />
+          </label>
+          <label className={labelClass}>
+            <span>{t("Kind")}</span>
+            <Select
+              className="w-full"
+              value={form.kind}
+              onChange={(value) => setForm({ ...form, kind: String(value) })}
+              options={["inspection", "complaint", "follow_up"].map((kind) => ({
+                value: kind,
+                label: t(kind),
+              }))}
+            />
+          </label>
+          <div className="space-y-1 text-sm md:col-span-2">
+            <span>{t("Search establishments")}</span>
+            <Input
+              value={siteSearch}
+              onChange={(event) => {
+                setSiteSearch(event.target.value);
+                setForm({ ...form, establishment: "" });
+              }}
+            />
+            <Select
+              className="w-full"
+              placeholder={t("Select")}
+              value={form.establishment}
+              onChange={(value) => setForm({ ...form, establishment: String(value) })}
+              options={(sites.data?.results ?? []).map((site) => ({
+                value: site.id,
+                label: site.name,
+              }))}
+            />
+          </div>
+          <label className={labelClass}>
+            <span>{t("Assignee")}</span>
+            <Select
+              className="w-full"
+              placeholder={t("Select")}
+              value={form.assignee}
+              onChange={(value) => setForm({ ...form, assignee: String(value) })}
+              options={(employees.data?.results ?? [])
+                .filter((row) => row.is_active)
+                .map((row) => ({
+                  value: row.id,
+                  label: row.display_name || row.email,
+                }))}
+            />
+          </label>
+          <label className={labelClass}>
+            <span>{t("Due date")}</span>
+            <Input
+              type="date"
+              required
+              value={form.due_date}
+              onChange={(event) => setForm({ ...form, due_date: event.target.value })}
+            />
+          </label>
+          <label className={`${labelClass} md:col-span-2`}>
+            <span>{t("Description")}</span>
+            <Textarea
+              value={form.description}
+              onChange={(event) => setForm({ ...form, description: event.target.value })}
+            />
+          </label>
+          <div className="flex justify-end gap-2 md:col-span-2">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              {t("Cancel")}
+            </Button>
+            <Button
+              type="submit"
+              disabled={
+                create.isPending ||
+                !form.title ||
+                !form.establishment ||
+                !form.assignee ||
+                !form.due_date
+              }
+            >
               {t("Create")}
             </Button>
-          </form>
-        </details>
-      )}
-      {query.isPending && <p>{t("Loading…")}</p>}
-      {query.data?.results.map((row) => (
-        <article key={row.id} className="space-y-3 rounded-lg border p-4">
-          <h2 className="font-semibold">{row.title}</h2>
-          <p>
-            {row.establishment_name} · {row.assignee_name} · {row.due_date} · {t(row.status)}
-          </p>
-          <p className="whitespace-pre-wrap">{row.description}</p>
-          {row.status !== "resolved" && (
-            <>
-              <label className={labelClass}>
-                <span>{t("Resolution notes")}</span>
-                <Textarea
-                  value={resolution[row.id] || ""}
-                  onChange={(e) => setResolution({ ...resolution, [row.id]: e.target.value })}
-                />
-              </label>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  disabled={update.isPending}
-                  onClick={() => update.mutate({ id: row.id, status: "in_progress" })}
-                >
-                  {t("Start work")}
-                </Button>
-                <Button
-                  disabled={update.isPending || !resolution[row.id]?.trim()}
-                  onClick={() => update.mutate({ id: row.id, status: "resolved" })}
-                >
-                  {t("Resolve")}
-                </Button>
-              </div>
-            </>
-          )}
-          {row.resolution && <p>{row.resolution}</p>}
-        </article>
-      ))}
-      {query.data?.count === 0 && <p>{t("No records found.")}</p>}
-      <div className="flex gap-3">
-        <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
-          {t("Previous")}
-        </Button>
-        <Button disabled={!query.data?.next} onClick={() => setPage(page + 1)}>
-          {t("Next")}
-        </Button>
-      </div>
-    </section>
+          </div>
+        </form>
+      </AppDialog>
+
+      <AppDialog
+        open={Boolean(resolving)}
+        onOpenChange={(next) => {
+          if (!next) {
+            setResolving(null);
+            setResolution("");
+          }
+        }}
+        title={resolving?.title ?? t("Resolve")}
+        size="md"
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (resolving) update.mutate({ id: resolving.id, status: "resolved", resolution });
+          }}
+        >
+          <label className={labelClass}>
+            <span>{t("Resolution notes")}</span>
+            <Textarea value={resolution} onChange={(event) => setResolution(event.target.value)} />
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setResolving(null)}>
+              {t("Cancel")}
+            </Button>
+            <Button type="submit" disabled={update.isPending || !resolution.trim()}>
+              {t("Resolve")}
+            </Button>
+          </div>
+        </form>
+      </AppDialog>
+    </div>
   );
 }
 
@@ -457,83 +677,129 @@ export function UnmatchedPage() {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useTablePageSize();
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [selected, setSelected] = useState("");
   const query = useQuery({
-    queryKey: ["unmatched", page],
+    queryKey: ["unmatched", page, pageSize],
     queryFn: async () =>
-      (await api.get<Page<Submission>>("/unmatched-submissions/", { params: { page } })).data,
+      (
+        await api.get<Page<Submission>>("/unmatched-submissions/", {
+          params: { page, page_size: pageSize },
+        })
+      ).data,
   });
   const sites = useQuery({
-    queryKey: ["resolve-sites", search],
-    enabled: search.length >= 2,
+    queryKey: ["resolve-sites", debouncedSearch],
+    enabled: debouncedSearch.length >= 2,
     queryFn: async () =>
-      (await api.get<Page<Establishment>>("/establishments/", { params: { search } })).data,
+      (
+        await api.get<Page<Establishment>>("/establishments/", {
+          params: { search: debouncedSearch, page_size: 10 },
+        })
+      ).data,
   });
   const resolve = useMutation({
     mutationFn: (id: number) =>
       api.post(`/unmatched-submissions/${id}/`, { establishment_id: selected }),
     onSuccess: () => client.invalidateQueries({ queryKey: ["unmatched"] }),
   });
+
+  const rows = query.data?.results ?? [];
+  const count = query.data?.count ?? 0;
+  const totalPages = pageCount(count, pageSize);
+  const firstRowNumber = (page - 1) * pageSize + 1;
+
   return (
-    <section className="space-y-4">
-      <h1 className="text-2xl font-semibold">{t("Unmatched submissions")}</h1>
-      <p>
-        {t(
-          "Resolve unknown entity identifiers so collected inspections appear in the correct establishment history.",
-        )}
-      </p>
-      <label className={labelClass}>
-        <span>{t("Search establishments")}</span>
-        <Input
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setSelected("");
-          }}
-        />
-      </label>
-      <label className={labelClass}>
-        <span>{t("Establishment")}</span>
-        <select
-          className="w-full rounded border p-2"
-          value={selected}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          <option value="">{t("Select")}</option>
-          {sites.data?.results.map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {(query.error || resolve.error) && (
-        <p role="alert">{errorMessage(query.error || resolve.error)}</p>
+    <ListPage
+      title={t("Unmatched submissions")}
+      description={t(
+        "Resolve unknown entity identifiers so collected inspections appear in the correct establishment history.",
       )}
-      {query.data?.results.map((row) => (
-        <article
-          className="flex items-center justify-between gap-3 rounded border p-4"
-          key={row.id}
-        >
-          <Link to={`/submissions/${row.id}`} className="underline">
-            {row.checklist_name} · {row.submission_id}
-          </Link>
-          <Button disabled={!selected || resolve.isPending} onClick={() => resolve.mutate(row.id)}>
-            {t("Connect")}
-          </Button>
-        </article>
+      onRefresh={() => void query.refetch()}
+      refreshing={query.isFetching}
+      icon={<Link2Off aria-hidden="true" />}
+      search={
+        <>
+          <ListSearch
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              setSelected("");
+            }}
+            placeholder={t("Search establishments")}
+            label={t("Search establishments")}
+          />
+          <Select
+            width="w-60"
+            placeholder={t("Select establishment")}
+            busy={sites.isFetching}
+            value={selected || "__none__"}
+            onChange={(value) => setSelected(value === "__none__" ? "" : String(value))}
+            options={[
+              { value: "__none__", label: t("Select establishment") },
+              ...(sites.data?.results ?? []).map((row) => ({
+                value: row.id,
+                label: row.name,
+              })),
+            ]}
+          />
+        </>
+      }
+      head={
+        <>
+          <TableHead className="w-12">{t("#")}</TableHead>
+          <TableHead>{t("Checklist")}</TableHead>
+          <TableHead>{t("Submission ID")}</TableHead>
+          <TableHead className="w-12 text-end">
+            <span className="sr-only">{t("Actions")}</span>
+          </TableHead>
+        </>
+      }
+      colSpan={4}
+      loading={query.isPending}
+      error={query.error ?? resolve.error}
+      onRetry={() => void query.refetch()}
+      empty={rows.length === 0}
+      emptyMessage={t("No unmatched submissions.")}
+      tableClassName="min-w-[640px]"
+      pagination={{
+        page,
+        pageSize,
+        totalPages,
+        totalItems: count,
+        onPageChange: setPage,
+        onPageSizeChange: (size) => {
+          setPageSize(size);
+          setPage(1);
+        },
+      }}
+    >
+      {rows.map((row, index) => (
+        <TableRow key={row.id}>
+          <TableCell className="text-muted-foreground tabular-nums">
+            {firstRowNumber + index}
+          </TableCell>
+          <TableCell className="font-medium">
+            <Link className="entity-link" to={`/submissions/${row.id}`}>
+              {row.checklist_name}
+            </Link>
+          </TableCell>
+          <TableCell className="font-mono text-xs">{row.submission_id}</TableCell>
+          <TableCell className="text-end">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!selected || resolve.isPending}
+              onClick={() => resolve.mutate(row.id)}
+            >
+              {t("Connect")}
+            </Button>
+          </TableCell>
+        </TableRow>
       ))}
-      {query.data?.count === 0 && <p>{t("No unmatched submissions.")}</p>}
-      <div className="flex gap-3">
-        <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
-          {t("Previous")}
-        </Button>
-        <Button disabled={!query.data?.next} onClick={() => setPage(page + 1)}>
-          {t("Next")}
-        </Button>
-      </div>
-    </section>
+    </ListPage>
   );
 }
 

@@ -1,4 +1,4 @@
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, FileStack } from "lucide-react";
 import { lazy, Suspense, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
@@ -7,12 +7,15 @@ import { PageSection } from "@/components/PageSection";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
 import AppTable from "@/components/public/AppTable";
-import AppTitle from "@/components/public/AppTitle";
+import PageHeader from "@/components/public/PageHeader";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { Badge } from "@/components/ui/badge";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SubmissionMedia } from "@/features/checklists/SubmissionMedia";
 import SubmissionComparison from "@/features/submissions/SubmissionComparison";
+import SubmissionCorrectionEditor from "@/features/submissions/SubmissionCorrectionEditor";
+import CorrectedAnswer, { useCorrectionIndex } from "@/features/submissions/CorrectedAnswer";
 import SubmissionQualityReview from "@/features/submissions/SubmissionQualityReview";
 import { ReviewStatusBadge } from "@/features/submissions/ReviewStatusBadge";
 import SubmissionActivity from "@/features/submissions/SubmissionActivity";
@@ -52,6 +55,12 @@ export default function SubmissionDetailPage() {
 
   const answers = useMemo(() => submission.data?.answers ?? [], [submission.data?.answers]);
   const groups = useMemo(() => groupAnswers(answers), [answers]);
+  const corrections = useCorrectionIndex(submission.data?.corrections ?? []);
+  const shownCorrections = useMemo(() => new Set(answers.map((answer) => answer.name)), [answers]);
+  const orphanCorrections = useMemo(
+    () => Array.from(corrections.entries()).filter(([name]) => !shownCorrections.has(name)),
+    [corrections, shownCorrections],
+  );
   const attachments = submission.data?.attachments ?? [];
   const linkedIndexes = useMemo(
     () => new Set(answers.flatMap((answer) => (answer.media ?? []).map((media) => media.index))),
@@ -73,14 +82,13 @@ export default function SubmissionDetailPage() {
 
   return (
     <div className="space-y-6">
-      <AppTitle
+      <PageHeader
+        icon={<FileStack aria-hidden="true" />}
         title={data.establishment_name ?? t("Submission")}
+        badge={<ReviewStatusBadge status={data.review.status} />}
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
-            <span>
-              <SystemDateTime value={data.submitted_at} includeTime />
-            </span>
-            <ReviewStatusBadge status={data.review.status} />
+            <SystemDateTime value={data.submitted_at} includeTime />
             <span>·</span>
             {data.establishment_id ? (
               <Link className="text-link" to={`/establishments/${data.establishment_id}`}>
@@ -89,7 +97,6 @@ export default function SubmissionDetailPage() {
             ) : (
               <span>{t("No establishment")}</span>
             )}
-
             {percent !== null && percent !== undefined ? (
               <Badge variant={scoreVariant(percent)}>
                 {percent}%{data.scores?.max ? ` · ${data.scores.score}/${data.scores.max}` : ""}
@@ -99,23 +106,28 @@ export default function SubmissionDetailPage() {
             )}
           </span>
         }
-        others={
-          <div className="flex flex-wrap items-center gap-3">
-            {data.establishment_id && data.checklist_id && (
+        actions={
+          <>
+            <SubmissionCorrectionEditor submission={data} />
+            {data.establishment_id && data.checklist_id ? (
               <SubmissionComparison
                 establishmentId={data.establishment_id}
                 checklistId={data.checklist_id}
                 checklistName={data.checklist_name ?? t("Checklist")}
                 initialSubmissions={[data]}
               />
-            )}
-            {data.form_url ? (
-              <a className="text-link" href={data.form_url} target="_blank" rel="noreferrer">
+            ) : null}
+          </>
+        }
+        menu={
+          data.form_url ? (
+            <DropdownMenuItem asChild>
+              <a href={data.form_url} target="_blank" rel="noreferrer">
                 <ExternalLink className="size-4" />
                 {t("Open collection service")}
               </a>
-            ) : null}
-          </div>
+            </DropdownMenuItem>
+          ) : undefined
         }
       />
 
@@ -160,6 +172,7 @@ export default function SubmissionDetailPage() {
                   {group.answers.map((answer) => {
                     const answerType = answer.type.toLowerCase();
                     const isLocation = answerType === "location" || answerType.endsWith("geopoint");
+                    const correction = corrections.get(answer.name);
                     return (
                       <div
                         key={answer.name}
@@ -169,7 +182,12 @@ export default function SubmissionDetailPage() {
                             : "grid gap-2 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-6"
                         }
                       >
-                        <dt className="text-sm">{answer.label}</dt>
+                        <dt className="flex flex-wrap items-center gap-2 text-sm">
+                          {answer.label}
+                          {correction?.changed ? (
+                            <Badge variant="secondary">{t("Changed")}</Badge>
+                          ) : null}
+                        </dt>
                         <dd className="space-y-2 text-sm break-words">
                           {(answer.media ?? []).length > 0 ? (
                             answer.media.map((media) => (
@@ -202,6 +220,7 @@ export default function SubmissionDetailPage() {
                           ) : (
                             answer.display
                           )}
+                          {correction ? <CorrectedAnswer answer={correction} /> : null}
                         </dd>
                       </div>
                     );
@@ -209,6 +228,24 @@ export default function SubmissionDetailPage() {
                 </dl>
               </section>
             ))}
+            {orphanCorrections.length > 0 ? (
+              <section className="space-y-2">
+                <h3 className="text-base font-medium">{t("Changed answers")}</h3>
+                <dl className="divide-border divide-y">
+                  {orphanCorrections.map(([name, correction]) => (
+                    <div
+                      key={name}
+                      className="grid gap-2 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-6"
+                    >
+                      <dt className="text-sm">{name}</dt>
+                      <dd className="space-y-2 text-sm">
+                        <CorrectedAnswer answer={correction} />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ) : null}
           </div>
         )}
       </PageSection>

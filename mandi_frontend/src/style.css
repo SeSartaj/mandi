@@ -469,6 +469,21 @@ small {
 .table-scroll {
   overflow: auto;
 }
+/* Tables scroll horizontally with a slim bar that never looks like a hard cut. */
+[data-slot="table-container"] {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent) transparent;
+}
+[data-slot="table-container"]::-webkit-scrollbar {
+  height: 6px;
+}
+[data-slot="table-container"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+[data-slot="table-container"]::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--muted-foreground) 35%, transparent);
+}
 .text-link {
   display: inline-flex;
   align-items: center;

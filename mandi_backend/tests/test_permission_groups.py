@@ -26,6 +26,9 @@ class PermissionGroupTests(TestCase):
             expected = set(specs)
             if name in {"Mandi administrators", "Mandi inspection reviewers"}:
                 expected.add(("integrations", "collectionsubmission", "review_collectionsubmission"))
+                expected.add(
+                    ("integrations", "collectionsubmission", "change_collectionsubmission")
+                )
             if name in {"Mandi administrators", "Mandi inspection reviewers"}:
                 expected.update(("inspections", "inspectiontask", f"{action}_inspectiontask") for action in ("add", "change", "view"))
             if name == "Mandi inspectors":

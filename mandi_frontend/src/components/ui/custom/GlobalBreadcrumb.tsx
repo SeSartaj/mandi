@@ -24,6 +24,11 @@ export function GlobalBreadcrumb() {
     checklists: "Checklists",
     submissions: "Submissions",
     employees: "Employees",
+    reports: "Inspection coverage",
+    work: "Inspection work",
+    unmatched: "Unmatched submissions",
+    operations: "Operating status",
+    security: "Security",
   };
   const items: { label: string; href?: string }[] = [
     { label: "Overview", href: section ? "/" : undefined },

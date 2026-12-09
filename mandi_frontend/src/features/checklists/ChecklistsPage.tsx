@@ -1,21 +1,26 @@
-import { CreateButton, EditButton, CancelButton } from "@/components/public/ActionButton";
+import { CreateButton, CancelButton } from "@/components/public/ActionButton";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Download, ExternalLink, FileSpreadsheet, FolderKanban, Rocket } from "lucide-react";
+import {
+  ClipboardCheck,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  FolderKanban,
+  Rocket,
+} from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
 import { Can } from "@/components/Can";
-import { PageSection } from "@/components/PageSection";
+import ListPage, { ListRowActions, ListSearch } from "@/components/public/ListPage";
 import { AppDialog } from "@/components/public/AppDialog";
-import { AppErrorState } from "@/components/public/AppErrorState";
-import { AppLoader } from "@/components/public/AppLoader";
 import { Select } from "@/components/ui/custom/Select";
-import AppTable from "@/components/public/AppTable";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { DeploymentBadge } from "./DeploymentBadge";
 import { Button } from "@/components/ui/button";
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { TableCell, TableHead, TableRow } from "@/components/ui/table";
 import ChecklistForm from "@/features/checklists/ChecklistForm";
 import OdkProjectsDialog from "@/features/checklists/OdkProjectsDialog";
 import { useApiQuery } from "@/features/shared/api";
@@ -24,14 +29,13 @@ import { api, errorMessage } from "@/lib/api";
 import { notify } from "@/lib/notify";
 
 function structureConflict(error: unknown) {
-  return (
-    (error as { response?: { status?: number } } | null)?.response?.status === 409
-  );
+  return (error as { response?: { status?: number } } | null)?.response?.status === 409;
 }
 
 export default function ChecklistsPage() {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [deploying, setDeploying] = useState<Checklist | null>(null);
   const [editing, setEditing] = useState<Checklist | null>(null);
@@ -110,166 +114,182 @@ export default function ChecklistsPage() {
   };
 
   const rows = checklists.data ?? [];
+  const term = search.trim().toLowerCase();
+  const filtered = term
+    ? rows.filter(
+        (checklist) =>
+          checklist.name.toLowerCase().includes(term) ||
+          checklist.code.toLowerCase().includes(term) ||
+          (checklist.xlsform ?? "").toLowerCase().includes(term),
+      )
+    : rows;
   const deployingId = deploy.isPending && deploy.variables ? deploy.variables.checklist.id : null;
+  const mutationError = deploy.error ?? downloadCsv.error ?? downloadXls.error;
 
   return (
     <div className="space-y-6">
-      <PageSection
-        headingLevel={1}
+      <ListPage
         title={t("Checklists")}
+        description={t("Inspection forms published to the collection service.")}
+        onRefresh={() => void checklists.refetch()}
+        refreshing={checklists.isFetching}
+        icon={<ClipboardCheck aria-hidden="true" />}
         actions={
-          <div className="inline-actions">
+          <Can permission="inspections.add_checklist">
+            <CreateButton
+              onClick={() => {
+                setEditing(null);
+                setOpen(true);
+              }}
+              label={t("Add checklist")}
+            />
+          </Can>
+        }
+        menu={
+          <>
             <Can permission="establishments.view_establishment">
-              <Button
-                variant="outline"
+              <DropdownMenuItem
                 disabled={downloadCsv.isPending}
-                onClick={() => downloadCsv.mutate()}
+                onSelect={() => downloadCsv.mutate()}
               >
-                <Download />
+                <Download className="size-4" aria-hidden="true" />
                 {t("Download establishments CSV")}
-              </Button>
+              </DropdownMenuItem>
             </Can>
             <Can permission="inspections.deploy_checklist">
-              <Button variant="outline" onClick={() => setProjectsOpen(true)}>
-                <FolderKanban />
+              <DropdownMenuItem onSelect={() => setProjectsOpen(true)}>
+                <FolderKanban className="size-4" aria-hidden="true" />
                 {t("ODK projects")}
-              </Button>
+              </DropdownMenuItem>
             </Can>
-            <Can permission="inspections.add_checklist">
-              <CreateButton
-                onClick={() => {
-                  setEditing(null);
-                  setOpen(true);
-                }}
-                label={t("Add checklist")}
-              />
-            </Can>
-          </div>
+          </>
         }
-      >
-        {deploy.error || downloadCsv.error || downloadXls.error ? (
-          <div role="alert" className="error-box">
-            {errorMessage(deploy.error ?? downloadCsv.error ?? downloadXls.error)}
-          </div>
-        ) : null}
-
-        {checklists.isPending ? (
-          <AppLoader label={t("Loading…")} className="py-10" />
-        ) : checklists.error ? (
-          <AppErrorState
-            message={errorMessage(checklists.error)}
-            onRetry={() => checklists.refetch()}
+        search={
+          <ListSearch
+            value={search}
+            onChange={setSearch}
+            placeholder={t("Search checklists")}
+            label={t("Search checklists")}
           />
-        ) : (
-          <AppTable className="min-w-[780px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("Name")}</TableHead>
-                <TableHead>{t("Checklist code")}</TableHead>
-                <TableHead>{t("XLSForm")}</TableHead>
-                <TableHead>{t("Deployment")}</TableHead>
-                <TableHead>{t("Action")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((checklist) => (
-                <TableRow key={checklist.id}>
-                  <TableCell>
-                    <Link className="entity-link" to={`/checklists/${checklist.id}`}>
-                      {checklist.name}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{checklist.code}</TableCell>
-                  <TableCell>
-                    {checklist.xlsform ? (
-                      <a
-                        className="text-link"
-                        href="#"
-                        onClick={(event) => {
-                          event.preventDefault();
-                          downloadXls.mutate(checklist);
-                        }}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <FileSpreadsheet className="size-4" />
-                        {t("Download")}
-                      </a>
-                    ) : (
-                      "—"
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="space-y-1">
-                      <DeploymentBadge status={checklist.collection.status} />
-                      {checklist.collection.deployed_at ? (
-                        <small className="muted block">
-                          <SystemDateTime value={checklist.collection.deployed_at} includeTime />
-                        </small>
-                      ) : null}
-                      {checklist.collection.error ? (
-                        <small className="text-destructive block max-w-72 whitespace-normal">
-                          {checklist.collection.error}
-                        </small>
-                      ) : null}
-                      {checklist.collection.url ? (
-                        <a
-                          className="text-link"
-                          href={checklist.collection.url}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <ExternalLink className="size-4" />
-                          {t("Open collection service")}
-                        </a>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="inline-actions">
-                      <Can permission="inspections.change_checklist">
-                        <EditButton
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            setEditing(checklist);
-                            setOpen(true);
-                          }}
-                        />
-                      </Can>
-                      <Can permission="inspections.deploy_checklist">
-                        <Button
-                          size="sm"
-                          disabled={
-                            !checklist.xlsform ||
-                            deploy.isPending ||
-                            checklist.collection.status === "deploying"
-                          }
-                          onClick={() => {
-                            deploy.reset();
-                            setDeployProject(checklist.collection.project_id ?? "");
-                            setDeploying(checklist);
-                          }}
-                        >
-                          <Rocket />
-                          {deployingId === checklist.id ? t("Deploying…") : t("Deploy")}
-                        </Button>
-                      </Can>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {rows.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="text-muted-foreground py-8 text-center">
-                    {t("No checklists yet.")}
-                  </TableCell>
-                </TableRow>
-              ) : null}
-            </TableBody>
-          </AppTable>
-        )}
-      </PageSection>
+        }
+        head={
+          <>
+            <TableHead className="w-12">{t("#")}</TableHead>
+            <TableHead>{t("Name")}</TableHead>
+            <TableHead>{t("Checklist code")}</TableHead>
+            <TableHead>{t("XLSForm")}</TableHead>
+            <TableHead>{t("Deployment")}</TableHead>
+            <TableHead className="w-12 text-end">
+              <span className="sr-only">{t("Actions")}</span>
+            </TableHead>
+          </>
+        }
+        colSpan={6}
+        loading={checklists.isPending}
+        error={checklists.error}
+        onRetry={() => void checklists.refetch()}
+        empty={filtered.length === 0}
+        emptyMessage={t("No checklists yet.")}
+        totalItems={filtered.length}
+        tableClassName="min-w-[760px]"
+      >
+        {mutationError ? (
+          <TableRow>
+            <TableCell colSpan={6} className="p-0">
+              <div role="alert" className="error-box m-3">
+                {errorMessage(mutationError)}
+              </div>
+            </TableCell>
+          </TableRow>
+        ) : null}
+        {filtered.map((checklist, index) => (
+          <TableRow key={checklist.id}>
+            <TableCell className="text-muted-foreground tabular-nums">{index + 1}</TableCell>
+            <TableCell className="font-medium">
+              <Link className="entity-link" to={`/checklists/${checklist.id}`}>
+                {checklist.name}
+              </Link>
+            </TableCell>
+            <TableCell>{checklist.code}</TableCell>
+            <TableCell>
+              {checklist.xlsform ? (
+                <a
+                  className="text-link"
+                  href="#"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    downloadXls.mutate(checklist);
+                  }}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <FileSpreadsheet className="size-4" />
+                  {t("Download")}
+                </a>
+              ) : (
+                "—"
+              )}
+            </TableCell>
+            <TableCell>
+              <div className="space-y-1">
+                <DeploymentBadge status={checklist.collection.status} />
+                {checklist.collection.deployed_at ? (
+                  <small className="muted block">
+                    <SystemDateTime value={checklist.collection.deployed_at} includeTime />
+                  </small>
+                ) : null}
+                {checklist.collection.error ? (
+                  <small className="text-destructive block max-w-72 whitespace-normal">
+                    {checklist.collection.error}
+                  </small>
+                ) : null}
+                {checklist.collection.url ? (
+                  <a
+                    className="text-link"
+                    href={checklist.collection.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <ExternalLink className="size-4" />
+                    {t("Open collection service")}
+                  </a>
+                ) : null}
+              </div>
+            </TableCell>
+            <TableCell className="text-end">
+              <ListRowActions label={t("Action")}>
+                <Can permission="inspections.change_checklist">
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setEditing(checklist);
+                      setOpen(true);
+                    }}
+                  >
+                    {t("Edit")}
+                  </DropdownMenuItem>
+                </Can>
+                <Can permission="inspections.deploy_checklist">
+                  <DropdownMenuItem
+                    disabled={
+                      !checklist.xlsform ||
+                      deploy.isPending ||
+                      checklist.collection.status === "deploying"
+                    }
+                    onSelect={() => {
+                      deploy.reset();
+                      setDeployProject(checklist.collection.project_id ?? "");
+                      setDeploying(checklist);
+                    }}
+                  >
+                    <Rocket className="size-4" aria-hidden="true" />
+                    {deployingId === checklist.id ? t("Deploying…") : t("Deploy")}
+                  </DropdownMenuItem>
+                </Can>
+              </ListRowActions>
+            </TableCell>
+          </TableRow>
+        ))}
+      </ListPage>
 
       <AppDialog
         open={Boolean(deploying)}
@@ -304,28 +324,24 @@ export default function ChecklistsPage() {
           </>
         }
       >
-        <p className="font-medium">
-          {deploying?.name}
-        </p>
+        <p className="font-medium">{deploying?.name}</p>
         <div className="mt-4 space-y-1 text-sm">
           <span className="font-medium">{t("ODK project")}</span>
           <Select
             placeholder={t("ODK project")}
             className="w-full"
             value={deployProject}
-            onChange={(value) =>
-              setDeployProject(value === "" ? "" : Number(value))
-            }
+            onChange={(value) => setDeployProject(value === "" ? "" : Number(value))}
             disabled={deploy.isPending}
             options={[
               { value: "", label: t("Default project") },
-              ...(projects.data ?? []).filter((project) => !project.archived).map((project) => ({ value: project.id, label: project.name })),
+              ...(projects.data ?? [])
+                .filter((project) => !project.archived)
+                .map((project) => ({ value: project.id, label: project.name })),
             ]}
           />
         </div>
-        {projects.error ? (
-          <p className="muted text-sm">{errorMessage(projects.error)}</p>
-        ) : null}
+        {projects.error ? <p className="muted text-sm">{errorMessage(projects.error)}</p> : null}
         {deploy.error && (
           <div role="alert" className="error-box space-y-3">
             <p>{errorMessage(deploy.error)}</p>

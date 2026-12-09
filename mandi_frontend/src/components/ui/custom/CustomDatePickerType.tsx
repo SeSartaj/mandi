@@ -510,6 +510,8 @@ interface SimpleDatePickerProps {
 
   containerClassName?: string;
   labelClassName?: string;
+  /** Drop the reserved message slot (for compact layouts like filter grids). */
+  hideSupport?: boolean;
 }
 
 export function SimpleDatePicker({
@@ -532,6 +534,7 @@ export function SimpleDatePicker({
 
   containerClassName,
   labelClassName,
+  hideSupport,
 }: SimpleDatePickerProps) {
   const [calendarType, setCalendarType] = useState<CalendarType>(initialCalendar);
   useEffect(() => setCalendarType(initialCalendar), [initialCalendar]);
@@ -559,6 +562,7 @@ export function SimpleDatePicker({
       labelClassName={labelClassName}
       label={label}
       error={error}
+      hideSupport={hideSupport}
     >
       <BaseDatePicker
         ariaLabel={label}

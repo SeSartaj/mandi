@@ -93,6 +93,8 @@ class FormSchemaTests(SimpleTestCase):
                 "paths": {},
                 "groups": {},
                 "order": [],
+                "repeats": [],
+                "repeat_questions": {},
             },
         )
 
@@ -115,6 +117,27 @@ class FormSchemaTests(SimpleTestCase):
         schema = form_schema(asset)
 
         self.assertEqual(schema["choices"]["q2_1"], {"1": "۱ – تکمیل"})
+
+    def test_repeat_questions_are_recorded(self):
+        asset = {
+            "content": {
+                "survey": [
+                    {"name": "general", "type": "begin_group"},
+                    {"name": "note_text", "type": "text"},
+                    {"name": "end_group", "type": "end_group"},
+                    {"name": "inspectors", "type": "begin_repeat"},
+                    {"name": "inspector_name", "type": "text"},
+                    {"name": "end_repeat", "type": "end_repeat"},
+                    {"name": "closing", "type": "text"},
+                ],
+                "choices": [],
+            }
+        }
+
+        schema = form_schema(asset)
+
+        self.assertEqual(schema["repeats"], ["inspectors"])
+        self.assertEqual(schema["repeat_questions"], {"inspector_name": "inspectors"})
 
 
 class ExtractScoresTests(SimpleTestCase):

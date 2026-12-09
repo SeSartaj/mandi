@@ -7,40 +7,33 @@ import {
 } from "@/features/establishments/registry";
 import { CreateButton } from "@/components/public/ActionButton";
 import { useState } from "react";
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ChevronDown,
-  FilterX,
-  Search,
-  SlidersHorizontal,
-  Tags,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Building2, Tags } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
 import { Can } from "@/components/Can";
-import { PageSection } from "@/components/PageSection";
+import ListPage, {
+  type ListFilterChip,
+  ListFilterField,
+  ListFilters,
+  ListFiltersButton,
+  ListRowActions,
+  ListSearch,
+} from "@/components/public/ListPage";
 import { AppDialog } from "@/components/public/AppDialog";
 import { Select } from "@/components/ui/custom/Select";
 import { DataTableColumnSettings } from "@/components/ui/data-table-column-settings";
-import AppTable from "@/components/public/AppTable";
-import { AppErrorState } from "@/components/public/AppErrorState";
-import { AppLoader } from "@/components/public/AppLoader";
-import { SystemDateTime } from "@/components/public/SystemDateTime";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { TableCell, TableHead, TableRow } from "@/components/ui/table";
 import EstablishmentForm from "@/features/establishments/EstablishmentForm";
 import EstablishmentTypesDialog from "@/features/establishments/EstablishmentTypesDialog";
 import { useApiQuery } from "@/features/shared/api";
 import { establishmentKindPluralLabel, pageCount } from "@/features/shared/labels";
+import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useListParams } from "@/hooks/useListParams";
 import { useTablePageSize } from "@/hooks/useTablePageSize";
 import type { Establishment, Page } from "@/lib/api";
-import { errorMessage } from "@/lib/api";
 
 type DistrictFilterOption = {
   value: string;
@@ -60,6 +53,8 @@ const DEFAULT_COLUMNS = [
 ] as const;
 type EstablishmentColumn = (typeof DEFAULT_COLUMNS)[number];
 
+const FILTERS_ID = "establishment-filters";
+
 export default function EstablishmentsPage() {
   const { t } = useTranslation();
   const establishmentKinds = useEstablishmentKinds();
@@ -75,7 +70,9 @@ export default function EstablishmentsPage() {
   const source = params.get("source") ?? "";
   const isOfficial = params.get("is_official") ?? "";
   const ordering = params.get("ordering") ?? "";
-  const [advanced, setAdvanced] = useState(Boolean(province || district || source || isOfficial));
+  const [advanced, setAdvanced] = useState(
+    Boolean(kind || province || district || source || isOfficial),
+  );
   const [visibleColumns, setVisibleColumns] = useState<EstablishmentColumn[]>([...DEFAULT_COLUMNS]);
   const [pageSize, setPageSize] = useTablePageSize();
   const [open, setOpen] = useState(false);
@@ -103,8 +100,20 @@ export default function EstablishmentsPage() {
     { province },
     { enabled: advanced },
   );
-  const advancedCount = [province, district, source, isOfficial].filter(Boolean).length;
-  const hasFilters = Boolean(search || kind || province || district || source || isOfficial);
+  const advancedCount = [kind, province, district, source, isOfficial].filter(Boolean).length;
+  const clearFilters = () =>
+    update({
+      search: "",
+      kind: "",
+      province: "",
+      district: "",
+      source: "",
+      is_official: "",
+    });
+  const removeFilter = (key: string) => {
+    if (key === "province") update({ province: "", district: "" });
+    else update({ [key]: "" });
+  };
   const columnOptions = [
     { key: "name", label: t("Name") },
     { key: "kind", label: t("Type") },
@@ -121,6 +130,50 @@ export default function EstablishmentsPage() {
   const rows = data.data?.results ?? [];
   const count = data.data?.count ?? 0;
   const totalPages = pageCount(count, pageSize);
+  const firstRowNumber = (page - 1) * pageSize + 1;
+  const provinceRow = provinces.find((item) => String(item.id) === province);
+  const districtRow = (districtOptions.data ?? []).find((item) => item.value === district);
+  const sourceLabels: Record<string, string> = {
+    licensing: t("Licensing"),
+    survey: t("Survey"),
+    archive: t("Archive"),
+    none: t("No external source"),
+  };
+  const activeFilters: ListFilterChip[] = [
+    ...(kind
+      ? [{ key: "kind", label: t("Type"), value: t(establishmentKindPluralLabel(kind)) }]
+      : []),
+    ...(province
+      ? [
+          {
+            key: "province",
+            label: t("Province"),
+            value: provinceRow ? locationName(provinceRow.name, provinceRow.name_local) : province,
+          },
+        ]
+      : []),
+    ...(district
+      ? [
+          {
+            key: "district",
+            label: t("District"),
+            value: districtRow ? districtName(districtRow.name, districtRow.name_local) : district,
+          },
+        ]
+      : []),
+    ...(source
+      ? [{ key: "source", label: t("Source system"), value: sourceLabels[source] ?? source }]
+      : []),
+    ...(isOfficial
+      ? [
+          {
+            key: "is_official",
+            label: t("Survey status"),
+            value: isOfficial === "true" ? t("Official") : t("Not official"),
+          },
+        ]
+      : []),
+  ];
   const sortHeader = (field: "inspection_count" | "last_inspection_at", label: string) => {
     const active = ordering === field || ordering === `-${field}`;
     const descending = ordering === `-${field}`;
@@ -143,103 +196,84 @@ export default function EstablishmentsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <PageSection
-        headingLevel={1}
+    <div>
+      <ListPage
         title={kind ? t(establishmentKindPluralLabel(kind)) : t("Establishments")}
-        headerClassName="pb-4"
+        description={t("View and manage the establishment registry.")}
+        onRefresh={() => void data.refetch()}
+        refreshing={data.isFetching}
+        icon={<Building2 aria-hidden="true" />}
         actions={
-          <div className="flex flex-wrap gap-2">
-            <Can permission="establishments.change_establishment">
-              <Button variant="outline" onClick={() => setTypesOpen(true)}>
-                <Tags />
-                {t("Establishment types")}
-              </Button>
-            </Can>
-            <Can permission="establishments.add_establishment">
-              <RegistryImport />
-              <CreateButton onClick={() => setOpen(true)} label={t("Add establishment")} />
-            </Can>
-          </div>
+          <Can permission="establishments.add_establishment">
+            <RegistryImport />
+            <CreateButton onClick={() => setOpen(true)} label={t("Add establishment")} />
+          </Can>
         }
-      >
-        <div className="space-y-4">
-          <div className="bg-card space-y-4 rounded-lg border p-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative min-w-0 flex-1 basis-60">
-                <Search className="text-muted-foreground absolute start-3 top-1/2 size-4 -translate-y-1/2" />
-                <Input
-                  className="ps-9"
-                  value={search}
-                  onChange={(event) => {
-                    update({ search: event.target.value }, true, true);
-                  }}
-                  aria-label={t("Search establishments")}
-                  placeholder={t("Search establishments")}
+        menu={
+          <Can permission="establishments.change_establishment">
+            <DropdownMenuItem onSelect={() => setTypesOpen(true)}>
+              <Tags className="size-4" aria-hidden="true" />
+              {t("Establishment types")}
+            </DropdownMenuItem>
+          </Can>
+        }
+        search={
+          <ListSearch
+            value={search}
+            onChange={(value) => update({ search: value }, true, true)}
+            placeholder={t("Search establishments")}
+            label={t("Search establishments")}
+          />
+        }
+        toolbarActions={
+          <>
+            <DataTableColumnSettings
+              columns={columnOptions}
+              visibleColumns={visibleColumns}
+              onChange={setVisibleColumns}
+              onReset={() => setVisibleColumns([...DEFAULT_COLUMNS])}
+              labels={{
+                button: t("Columns"),
+                title: t("Choose columns"),
+                reset: t("Show all columns"),
+                moveUp: t("Move column up"),
+                moveDown: t("Move column down"),
+              }}
+              idPrefix="establishment-column"
+              iconOnly
+            />
+            <ListFiltersButton
+              open={advanced}
+              onToggle={() => setAdvanced((value) => !value)}
+              controls={FILTERS_ID}
+              count={advancedCount}
+            />
+          </>
+        }
+        filtersOpen={advanced}
+        filtersId={FILTERS_ID}
+        activeFilters={activeFilters}
+        onRemoveFilter={removeFilter}
+        onClearFilters={clearFilters}
+        filters={
+          <div className="space-y-3">
+            <ListFilters>
+              <ListFilterField label={t("Type")}>
+                <Select
+                  placeholder={t("All types")}
+                  className="w-full"
+                  value={kind || "__all__"}
+                  onChange={(value) => update({ kind: value === "__all__" ? "" : String(value) })}
+                  options={[
+                    { value: "__all__", label: t("All types") },
+                    ...establishmentKinds.map((value) => ({
+                      value,
+                      label: t(establishmentKindPluralLabel(value)),
+                    })),
+                  ]}
                 />
-              </div>
-              <Select
-                placeholder={t("All types")}
-                value={kind || "__all__"}
-                onChange={(value) => {
-                  update({ kind: value === "__all__" ? "" : String(value) });
-                }}
-                options={[
-                  { value: "__all__", label: t("All types") },
-                  ...establishmentKinds.map((value) => ({
-                    value,
-                    label: t(establishmentKindPluralLabel(value)),
-                  })),
-                ]}
-              />
-              <Button
-                variant="ghost"
-                disabled={!hasFilters}
-                onClick={() =>
-                  update({
-                    search: "",
-                    kind: "",
-                    province: "",
-                    district: "",
-                    source: "",
-                    is_official: "",
-                  })
-                }
-              >
-                <FilterX aria-hidden="true" />
-                {t("Clear filters")}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                aria-label={t("Advanced filters")}
-                title={t("Advanced filters")}
-                aria-expanded={advanced}
-                aria-controls="establishment-advanced-filters"
-                onClick={() => setAdvanced((value) => !value)}
-              >
-                <SlidersHorizontal aria-hidden="true" />
-                <span className="sr-only">{t("Advanced filters")}</span>
-                {advancedCount > 0 && <span aria-hidden="true">{advancedCount}</span>}
-                <ChevronDown
-                  aria-hidden="true"
-                  className={
-                    advanced
-                      ? "size-4 rotate-180 transition-transform"
-                      : "size-4 transition-transform"
-                  }
-                />
-              </Button>
-            </div>
-
-            <div
-              id="establishment-advanced-filters"
-              className={advanced ? "grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-3" : "hidden"}
-            >
-              <div className="space-y-1.5">
-                <span className="text-muted-foreground block text-xs font-medium">
-                  {t("Province")}
-                </span>
+              </ListFilterField>
+              <ListFilterField label={t("Province")}>
                 <Select
                   placeholder={t("All provinces")}
                   className="w-full"
@@ -255,11 +289,8 @@ export default function EstablishmentsPage() {
                     })),
                   ]}
                 />
-              </div>
-              <div className="space-y-1.5">
-                <span className="text-muted-foreground block text-xs font-medium">
-                  {t("District")}
-                </span>
+              </ListFilterField>
+              <ListFilterField label={t("District")}>
                 <Select
                   placeholder={t("All districts")}
                   className="w-full"
@@ -278,18 +309,13 @@ export default function EstablishmentsPage() {
                     })),
                   ]}
                 />
-              </div>
-              <div className="space-y-1.5">
-                <span className="text-muted-foreground block text-xs font-medium">
-                  {t("Source system")}
-                </span>
+              </ListFilterField>
+              <ListFilterField label={t("Source system")}>
                 <Select
                   placeholder={t("All sources")}
                   className="w-full"
                   value={source || "__all__"}
-                  onChange={(value) =>
-                    update({ source: value === "__all__" ? "" : String(value) })
-                  }
+                  onChange={(value) => update({ source: value === "__all__" ? "" : String(value) })}
                   options={[
                     { value: "__all__", label: t("All sources") },
                     { value: "licensing", label: t("Licensing") },
@@ -298,11 +324,8 @@ export default function EstablishmentsPage() {
                     { value: "none", label: t("No external source") },
                   ]}
                 />
-              </div>
-              <div className="space-y-1.5">
-                <span className="text-muted-foreground block text-xs font-medium">
-                  {t("Survey status")}
-                </span>
+              </ListFilterField>
+              <ListFilterField label={t("Survey status")}>
                 <Select
                   placeholder={t("Any")}
                   className="w-full"
@@ -316,139 +339,121 @@ export default function EstablishmentsPage() {
                     { value: "false", label: t("Not official") },
                   ]}
                 />
-              </div>
-              <DataTableColumnSettings
-                columns={columnOptions}
-                visibleColumns={visibleColumns}
-                onChange={setVisibleColumns}
-                onReset={() => setVisibleColumns([...DEFAULT_COLUMNS])}
-                labels={{
-                  button: t("Columns"),
-                  title: t("Choose columns"),
-                  reset: t("Show all columns"),
-                  moveUp: t("Move column up"),
-                  moveDown: t("Move column down"),
-                }}
-                idPrefix="establishment-column"
-              />
-            </div>
+              </ListFilterField>
+            </ListFilters>
           </div>
-
-          {data.isPending ? (
-            <AppLoader label={t("Loading…")} className="py-10" />
-          ) : data.error ? (
-            <AppErrorState message={errorMessage(data.error)} onRetry={() => data.refetch()} />
-          ) : (
-            <AppTable
-              className="min-w-[760px]"
-              pagination={{
-                page,
-                pageSize,
-                totalPages,
-                totalItems: count,
-                onPageChange: setPage,
-                onPageSizeChange: (size) => {
-                  setPageSize(size);
-                  setPage(1);
-                },
-              }}
-            >
-              <TableHeader>
-                <TableRow>
-                  {displayedColumns.map(({ key, label }) =>
-                    key === "inspection_count" || key === "last_inspection_at" ? (
-                      sortHeader(key, label)
-                    ) : (
-                      <TableHead key={key}>{label}</TableHead>
-                    ),
-                  )}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((establishment) => (
-                  <TableRow
-                    key={establishment.id}
-                    className="hover:bg-muted/50 relative cursor-pointer"
-                  >
-                    {displayedColumns.map(({ key }) => {
-                      switch (key) {
-                        case "name":
-                          return (
-                            <TableCell key={key}>
-                              <Link
-                                className="entity-link focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
-                                to={`/establishments/${establishment.id}`}
-                              >
-                                {establishment.name}
-                              </Link>
-                            </TableCell>
-                          );
-                        case "kind":
-                          return (
-                            <TableCell key={key}>
-                              {t(establishmentKindPluralLabel(establishment.kind))}
-                            </TableCell>
-                          );
-                        case "province":
-                          return (
-                            <TableCell key={key}>
-                              {locationName(
-                                establishment.province_name,
-                                establishment.province_name_local,
-                              ) || "—"}
-                            </TableCell>
-                          );
-                        case "district":
-                          return (
-                            <TableCell key={key}>
-                              {districtName(
-                                establishment.district_name,
-                                establishment.district_name_local,
-                              ) || "—"}
-                            </TableCell>
-                          );
-                        case "inspection_count":
-                          return (
-                            <TableCell key={key}>
-                              {(establishment.inspection_count ?? 0).toLocaleString()}
-                            </TableCell>
-                          );
-                        case "last_inspection_at":
-                          return (
-                            <TableCell key={key}>
-                              <SystemDateTime
-                                value={
-                                  establishment.last_inspection_at
-                                    ? new Intl.DateTimeFormat("en-CA", {
-                                        timeZone: "Asia/Kabul",
-                                        year: "numeric",
-                                        month: "2-digit",
-                                        day: "2-digit",
-                                      }).format(new Date(establishment.last_inspection_at))
-                                    : null
-                                }
-                              />
-                            </TableCell>
-                          );
-                      }
-                    })}
-                  </TableRow>
-                ))}
-                {rows.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={displayedColumns.length}
-                      className="text-muted-foreground py-8 text-center"
-                    >
-                      {t("No records found.")}
+        }
+        head={
+          <>
+            <TableHead className="w-12">{t("#")}</TableHead>
+            {displayedColumns.map(({ key, label }) =>
+              key === "inspection_count" || key === "last_inspection_at" ? (
+                sortHeader(key, label)
+              ) : (
+                <TableHead key={key}>{label}</TableHead>
+              ),
+            )}
+            <TableHead className="w-12 text-end">
+              <span className="sr-only">{t("Actions")}</span>
+            </TableHead>
+          </>
+        }
+        colSpan={displayedColumns.length + 2}
+        loading={data.isPending}
+        error={data.error}
+        onRetry={() => void data.refetch()}
+        empty={rows.length === 0}
+        emptyMessage={t("No records found.")}
+        tableClassName="min-w-[880px]"
+        pagination={{
+          page,
+          pageSize,
+          totalPages,
+          totalItems: count,
+          onPageChange: setPage,
+          onPageSizeChange: (size) => {
+            setPageSize(size);
+            setPage(1);
+          },
+        }}
+      >
+        {rows.map((establishment, index) => (
+          <TableRow key={establishment.id} className="relative cursor-pointer">
+            <TableCell className="text-muted-foreground tabular-nums">
+              {firstRowNumber + index}
+            </TableCell>
+            {displayedColumns.map(({ key }) => {
+              switch (key) {
+                case "name":
+                  return (
+                    <TableCell key={key} className="font-medium">
+                      <Link
+                        className="entity-link focus-visible:after:ring-primary after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
+                        to={`/establishments/${establishment.id}`}
+                      >
+                        {establishment.name}
+                      </Link>
                     </TableCell>
-                  </TableRow>
-                ) : null}
-              </TableBody>
-            </AppTable>
-          )}
-        </div>
-      </PageSection>
+                  );
+                case "kind":
+                  return (
+                    <TableCell key={key}>
+                      {t(establishmentKindPluralLabel(establishment.kind))}
+                    </TableCell>
+                  );
+                case "province":
+                  return (
+                    <TableCell key={key}>
+                      {locationName(
+                        establishment.province_name,
+                        establishment.province_name_local,
+                      ) || "—"}
+                    </TableCell>
+                  );
+                case "district":
+                  return (
+                    <TableCell key={key}>
+                      {districtName(
+                        establishment.district_name,
+                        establishment.district_name_local,
+                      ) || "—"}
+                    </TableCell>
+                  );
+                case "inspection_count":
+                  return (
+                    <TableCell key={key} className="tabular-nums">
+                      {(establishment.inspection_count ?? 0).toLocaleString()}
+                    </TableCell>
+                  );
+                case "last_inspection_at":
+                  return (
+                    <TableCell key={key}>
+                      <SystemDateTime
+                        value={
+                          establishment.last_inspection_at
+                            ? new Intl.DateTimeFormat("en-CA", {
+                                timeZone: "Asia/Kabul",
+                                year: "numeric",
+                                month: "2-digit",
+                                day: "2-digit",
+                              }).format(new Date(establishment.last_inspection_at))
+                            : null
+                        }
+                      />
+                    </TableCell>
+                  );
+              }
+            })}
+            <TableCell className="relative z-10 text-end">
+              <ListRowActions label={t("Actions")}>
+                <DropdownMenuItem asChild>
+                  <Link to={`/establishments/${establishment.id}`}>{t("Open")}</Link>
+                </DropdownMenuItem>
+              </ListRowActions>
+            </TableCell>
+          </TableRow>
+        ))}
+      </ListPage>
 
       <AppDialog
         open={open}

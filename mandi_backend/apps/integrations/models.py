@@ -228,3 +228,26 @@ class CollectorGrant(models.Model):
                 name="collection_active_grant_unique",
             )
         ]
+
+
+class SubmissionCorrection(models.Model):
+    """A reviewed update of submission answers, pushed to the provider."""
+
+    submission = models.ForeignKey(
+        CollectionSubmission, on_delete=models.CASCADE, related_name="corrections"
+    )
+    actor = models.ForeignKey(
+        "accounts.User", null=True, blank=True, on_delete=models.SET_NULL
+    )
+    note = models.TextField(blank=True)
+    changes = models.JSONField(default=dict, blank=True)
+    previous = models.JSONField(default=dict, blank=True)
+    replaced_files = models.JSONField(default=list, blank=True)
+    recalculated_fields = models.PositiveIntegerField(default=0)
+    previous_version = models.CharField(max_length=200, blank=True)
+    new_version = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
