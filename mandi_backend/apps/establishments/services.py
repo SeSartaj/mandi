@@ -642,13 +642,13 @@ def sync_registry_record(actor, source, kind, record):
             return "skipped"
         if not link.is_primary:
             return "skipped"
-        sync_related_mappings(actor, obj, source, record)
+        mapping = sync_related_mappings(actor, obj, source, record)
         identity = _resolve_identity(record, source, obj)
         if _identity_matches(obj, identity):
             link.details = _source_map_details(obj, record)
             link.last_synced_at = timezone.now()
             link.save(update_fields=["details", "last_synced_at"])
-            return "unchanged"
+            return "skipped" if mapping == "conflict" else "unchanged"
         _apply_identity(obj, identity)
         obj.updated_by = actor
         try:
@@ -659,23 +659,39 @@ def sync_registry_record(actor, source, kind, record):
         link.details = _source_map_details(obj, record)
         link.last_synced_at = timezone.now()
         link.save(update_fields=["details", "last_synced_at"])
-        return "updated"
+        return "skipped" if mapping == "conflict" else "updated"
+    # A related identity already connected elsewhere means the same facility is
+    # already represented; upstream duplicates must not fail on every pass.
+    if _related_identity_connected(record):
+        return "skipped"
     obj = save_establishment(actor, dict(_resolve_identity(record, source), kind=kind))
     try:
         with transaction.atomic():
             SourceLink.objects.create(establishment=obj, source=source, external_id=external_id,
                 details=_source_map_details(obj, record), is_primary=True,
                 linked_by=actor, last_synced_at=timezone.now())
+            mapping = sync_related_mappings(actor, obj, source, record)
+            if mapping == "conflict":
+                transaction.set_rollback(True)
+                return "skipped"
     except IntegrityError as exc:
         raise ValidationError("A concurrent import claimed this record; it will be retried.") from exc
-    sync_related_mappings(actor, obj, source, record)
     return "created"
+
+
+def _related_identity_connected(record):
+    """True when another establishment already owns a related registry identity."""
+    for related_source, related_id in (record.get("external_mappings") or {}).items():
+        if related_source in {"archive", "survey"} and related_id:
+            if SourceLink.objects.filter(source=related_source, external_id=str(related_id)).exists():
+                return True
+    return False
 
 
 @transaction.atomic
 def sync_related_mappings(actor, establishment, source, record):
     if source != "licensing":
-        return
+        return "ok"
     for related_source, external_id in record.get("external_mappings", {}).items():
         if related_source not in {"archive", "survey"}:
             continue
@@ -693,5 +709,8 @@ def sync_related_mappings(actor, establishment, source, record):
                 SourceLink.objects.update_or_create(establishment=establishment, source=related_source,
                     defaults={"external_id": str(external_id), "details": {},
                         "derived_from": source, "linked_by": actor, "last_synced_at": timezone.now()})
-        except IntegrityError as exc:
-            raise ValidationError("This archive or survey ID is already mapped to another establishment.") from exc
+        except IntegrityError:
+            # The related record is already connected to a different
+            # establishment: an upstream duplicate, not a sync failure.
+            return "conflict"
+    return "ok"

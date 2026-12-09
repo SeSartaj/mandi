@@ -130,18 +130,16 @@ ENTITY_SYNC_INTERVAL = int(os.getenv("ENTITY_SYNC_INTERVAL", "300"))
 STATIC_ROOT = BASE_DIR / "staticfiles"
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 CSRF_TRUSTED_ORIGINS = os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if os.getenv("CSRF_TRUSTED_ORIGINS") else []
-SESSION_COOKIE_SECURE = os.getenv(
-    "DJANGO_SECURE_COOKIES", "0" if DEBUG else "1"
-) == "1"
+_secure_cookies = os.getenv("DJANGO_SECURE_COOKIES", "").strip()
+SESSION_COOKIE_SECURE = (not DEBUG) if not _secure_cookies else _secure_cookies == "1"
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
 SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0
 # On a LAN-only address the front proxy terminates TLS, so HTTP access must be
 # allowed unless the deployment explicitly requires redirects.
-SECURE_SSL_REDIRECT = os.getenv(
-    "DJANGO_SECURE_SSL_REDIRECT", "0" if DEBUG else "1"
-) == "1"
+_secure_redirect = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "").strip()
+SECURE_SSL_REDIRECT = (not DEBUG) if not _secure_redirect else _secure_redirect == "1"
 SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
 
 COLLECTION_PROJECT_ID = os.getenv("COLLECTION_PROJECT_ID", ODK_PROJECT_ID)
