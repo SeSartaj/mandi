@@ -232,6 +232,10 @@ class Filters(serializers.Serializer):
     kind = serializers.CharField(required=False, allow_blank=True)
     province = serializers.CharField(required=False, allow_blank=True)
     district = serializers.CharField(required=False, allow_blank=True)
+    source = serializers.ChoiceField(
+        choices=["licensing", "survey", "archive", "none"], required=False
+    )
+    is_official = serializers.ChoiceField(choices=["true", "false"], required=False)
     establishment_kind = serializers.CharField(max_length=20, required=False)
     establishment_id = serializers.UUIDField(required=False)
     checklist_id = serializers.IntegerField(min_value=1, required=False)

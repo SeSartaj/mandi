@@ -835,5 +835,10 @@
   "resolved": "حل‌شده",
   "collection": "جمع‌آوری",
   "registry": "سوابق ثبت",
-  "entities": "موجودیت‌ها"
+  "entities": "موجودیت‌ها",
+  "All sources": "همه منابع",
+  "No external source": "بدون منبع خارجی",
+  "Survey status": "وضعیت سروی",
+  "Any": "هر",
+  "Not official": "غیررسمی"
 }

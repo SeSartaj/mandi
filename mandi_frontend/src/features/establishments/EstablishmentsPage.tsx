@@ -72,8 +72,10 @@ export default function EstablishmentsPage() {
   const kind = params.get("kind") ?? "";
   const province = params.get("province") ?? "";
   const district = params.get("district") ?? "";
+  const source = params.get("source") ?? "";
+  const isOfficial = params.get("is_official") ?? "";
   const ordering = params.get("ordering") ?? "";
-  const [advanced, setAdvanced] = useState(Boolean(province || district));
+  const [advanced, setAdvanced] = useState(Boolean(province || district || source || isOfficial));
   const [visibleColumns, setVisibleColumns] = useState<EstablishmentColumn[]>([...DEFAULT_COLUMNS]);
   const [pageSize, setPageSize] = useTablePageSize();
   const [open, setOpen] = useState(false);
@@ -86,6 +88,8 @@ export default function EstablishmentsPage() {
       kind,
       province,
       district,
+      source,
+      is_official: isOfficial,
       ordering,
       page,
       page_size: pageSize,
@@ -99,8 +103,8 @@ export default function EstablishmentsPage() {
     { province },
     { enabled: advanced },
   );
-  const advancedCount = [province, district].filter(Boolean).length;
-  const hasFilters = Boolean(search || kind || province || district);
+  const advancedCount = [province, district, source, isOfficial].filter(Boolean).length;
+  const hasFilters = Boolean(search || kind || province || district || source || isOfficial);
   const columnOptions = [
     { key: "name", label: t("Name") },
     { key: "kind", label: t("Type") },
@@ -191,7 +195,16 @@ export default function EstablishmentsPage() {
               <Button
                 variant="ghost"
                 disabled={!hasFilters}
-                onClick={() => update({ search: "", kind: "", province: "", district: "" })}
+                onClick={() =>
+                  update({
+                    search: "",
+                    kind: "",
+                    province: "",
+                    district: "",
+                    source: "",
+                    is_official: "",
+                  })
+                }
               >
                 <FilterX aria-hidden="true" />
                 {t("Clear filters")}
@@ -263,6 +276,44 @@ export default function EstablishmentsPage() {
                         ? districtName(item.name, item.name_local)
                         : `${locationName(item.province_name, item.province_name_local)} · ${districtName(item.name, item.name_local)}`,
                     })),
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground block text-xs font-medium">
+                  {t("Source system")}
+                </span>
+                <Select
+                  placeholder={t("All sources")}
+                  className="w-full"
+                  value={source || "__all__"}
+                  onChange={(value) =>
+                    update({ source: value === "__all__" ? "" : String(value) })
+                  }
+                  options={[
+                    { value: "__all__", label: t("All sources") },
+                    { value: "licensing", label: t("Licensing") },
+                    { value: "survey", label: t("Survey") },
+                    { value: "archive", label: t("Archive") },
+                    { value: "none", label: t("No external source") },
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground block text-xs font-medium">
+                  {t("Survey status")}
+                </span>
+                <Select
+                  placeholder={t("Any")}
+                  className="w-full"
+                  value={isOfficial || "__all__"}
+                  onChange={(value) =>
+                    update({ is_official: value === "__all__" ? "" : String(value) })
+                  }
+                  options={[
+                    { value: "__all__", label: t("Any") },
+                    { value: "true", label: t("Official") },
+                    { value: "false", label: t("Not official") },
                   ]}
                 />
               </div>

@@ -196,6 +196,20 @@ def list_establishments(actor, filters):
         qs = qs.filter(_province_matches(provinces))
     if filters.get("district"):
         qs = qs.filter(_district_matches(filters["district"], provinces, bool(filters.get("province"))))
+    source = filters.get("source")
+    if source:
+        links = SourceLink.objects.filter(establishment=OuterRef("pk"))
+        qs = qs.filter(~Exists(links) if source == "none" else Exists(links.filter(source=source)))
+    if filters.get("is_official"):
+        qs = qs.filter(
+            Exists(
+                SourceLink.objects.filter(
+                    establishment=OuterRef("pk"),
+                    source="survey",
+                    details__is_official=filters["is_official"] == "true",
+                )
+            )
+        )
     return qs
 
 

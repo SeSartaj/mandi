@@ -312,5 +312,10 @@
   "Review history": "Review history",
   "No review decisions yet.": "No review decisions yet.",
   "All review statuses": "All review statuses",
-  "Submission data changed; a new quality review is required.": "Submission data changed; a new quality review is required."
+  "Submission data changed; a new quality review is required.": "Submission data changed; a new quality review is required.",
+  "All sources": "All sources",
+  "No external source": "No external source",
+  "Survey status": "Survey status",
+  "Any": "Any",
+  "Not official": "Not official"
 }

@@ -835,5 +835,10 @@
   "resolved": "حل شوی",
   "collection": "راټولونه",
   "registry": "ثبتونه",
-  "entities": "موجودیتونه"
+  "entities": "موجودیتونه",
+  "All sources": "ټولې سرچینې",
+  "No external source": "بهرنۍ سرچینه نلري",
+  "Survey status": "د سروې حالت",
+  "Any": "هر",
+  "Not official": "غیر رسمي"
 }
