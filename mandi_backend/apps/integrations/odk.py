@@ -14,8 +14,17 @@ from django.utils.dateparse import parse_datetime
 from .providers import CollectionError, RemoteSubmission
 
 
-def build_settings_qr(server_url, project_name="Mandi"):
-    """Build an ODK Collect settings QR (zlib + base64 JSON, per Collect docs)."""
+AUTOSEND_MODES = ("off", "wifi_only", "cellular_only", "wifi_and_cellular")
+
+
+def settings_payload(server_url, project_name="Mandi"):
+    """Settings a device gets when it scans the access QR code from Mandi.
+
+    ``autosend`` is what makes finalized forms upload as soon as the device has
+    connectivity again; without it they wait in "Ready to send" until someone
+    taps Send. Collect ignores unknown values, but send a known one anyway.
+    """
+    mode = settings.ODK_AUTOSEND if settings.ODK_AUTOSEND in AUTOSEND_MODES else "wifi_and_cellular"
     payload = {
         "general": {
             "server_url": server_url,
@@ -23,10 +32,20 @@ def build_settings_qr(server_url, project_name="Mandi"):
             # checks again periodically, so no manual "Get Blank Form" is needed.
             "form_update_mode": "previously_downloaded",
             "periodic_form_updates_check": "every_fifteen_minutes",
+            "autosend": mode,
         },
         "admin": {},
         "project": {"name": project_name, "icon": "M", "color": "#005a5a"},
     }
+    if settings.ODK_AUTOSEND_LOCKED:
+        # Hide the switch so collectors cannot turn automatic sending off.
+        payload["admin"]["change_autosend"] = False
+    return payload
+
+
+def build_settings_qr(server_url, project_name="Mandi"):
+    """Build an ODK Collect settings QR (zlib + base64 JSON, per Collect docs)."""
+    payload = settings_payload(server_url, project_name)
     encoded = b64encode(zlib.compress(json.dumps(payload).encode("utf-8")))
     buffer = io.BytesIO()
     segno.make(encoded, micro=False).save(buffer, kind="png", scale=6, border=2)

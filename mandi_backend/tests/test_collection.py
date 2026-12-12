@@ -296,6 +296,28 @@ class CollectionWorkflowTests(TestCase):
         self.assertEqual(CollectionSubmission.objects.exclude(unresolved_entity_id="").count(), 2)
 
     @patch("apps.integrations.collection.provider")
+    def test_scope_change_requires_confirmation_and_revokes_access(self, provider):
+        url = f"/api/v1/employees/{self.collector.pk}/"
+        payload = {"restrict_province_access": True, "province_ids": []}
+
+        response = self.client.patch(url, payload, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(CollectorGrant.objects.get(pk=self.grant.pk).active)
+        provider.return_value.delete_collector.assert_not_called()
+
+        response = self.client.patch(
+            url, {**payload, "revoke_collection_access": True}, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(
+            CollectorGrant.objects.filter(user=self.collector, active=True).exists()
+        )
+        provider.return_value.delete_collector.assert_called_once_with("1", "123")
+        self.collector.refresh_from_db()
+        self.assertTrue(self.collector.restrict_province_access)
+        self.assertTrue(response.data["has_collection_access"] is False)
+
+    @patch("apps.integrations.collection.provider")
     def test_revoke_before_deactivation_and_token_not_persisted(self, provider):
         with self.assertRaises(ValidationError):
             update_employee(self.admin, self.collector.pk, {"is_active": False})
@@ -527,6 +549,27 @@ class OdkAdapterTests(SimpleTestCase):
 
         qr = build_settings_qr("https://collect.test/v1/key/x/projects/1", "Pharmacy")
         self.assertTrue(qr.startswith("data:image/png;base64,"))
+
+    def test_settings_qr_enables_automatic_sending(self):
+        from apps.integrations.odk import settings_payload
+
+        general = settings_payload("https://collect.test/v1/key/x/projects/1")["general"]
+        self.assertEqual(general["autosend"], "wifi_and_cellular")
+
+    @override_settings(ODK_AUTOSEND="wifi_only", ODK_AUTOSEND_LOCKED=True)
+    def test_settings_qr_follows_the_configured_autosend_mode(self):
+        from apps.integrations.odk import settings_payload
+
+        payload = settings_payload("https://collect.test/v1/key/x/projects/1")
+        self.assertEqual(payload["general"]["autosend"], "wifi_only")
+        self.assertFalse(payload["admin"]["change_autosend"])
+
+    @override_settings(ODK_AUTOSEND="sometimes")
+    def test_unknown_autosend_mode_falls_back_to_wifi_and_cellular(self):
+        from apps.integrations.odk import settings_payload
+
+        payload = settings_payload("https://collect.test/v1/key/x/projects/1")
+        self.assertEqual(payload["general"]["autosend"], "wifi_and_cellular")
 
     def test_normalization_contract_is_independent_of_central_metadata(self):
         remote = OdkProvider.normalize(

@@ -63,6 +63,10 @@ class DashboardActivityTests(TestCase):
         self.actor.user_permissions.add(
             Permission.objects.get(codename="view_user", content_type__app_label="accounts"),
             Permission.objects.get(codename="view_establishment", content_type__app_label="establishments"),
+            Permission.objects.get(
+                codename="view_collectionsubmission",
+                content_type__app_label="integrations",
+            ),
         )
         response = self.client.get("/api/v1/dashboard/employee-activity/")
         self.assertEqual(response.status_code, 200)

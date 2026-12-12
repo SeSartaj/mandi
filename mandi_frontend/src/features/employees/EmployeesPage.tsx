@@ -6,11 +6,9 @@ import { Link } from "react-router";
 import { Can } from "@/components/Can";
 import { Users } from "lucide-react";
 import ListPage, { ListRowActions } from "@/components/public/ListPage";
-import { AppDialog } from "@/components/public/AppDialog";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { TableCell, TableHead, TableRow } from "@/components/ui/table";
-import { GroupManagement } from "@/features/employees/GroupManagement";
 import { useSession } from "@/lib/session";
 import EmployeeForm from "@/features/employees/EmployeeForm";
 import { useApiQuery } from "@/features/shared/api";
@@ -23,7 +21,6 @@ export default function EmployeesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useTablePageSize();
   const [open, setOpen] = useState(false);
-  const [groupsOpen, setGroupsOpen] = useState(false);
   const { user } = useSession();
   const data = useApiQuery<Page<Employee>>(["employees"], "/employees/", {
     page,
@@ -50,8 +47,8 @@ export default function EmployeesPage() {
         }
         menu={
           user.is_superuser ? (
-            <DropdownMenuItem onSelect={() => setGroupsOpen(true)}>
-              {t("Manage permission groups")}
+            <DropdownMenuItem asChild>
+              <Link to="/access">{t("Roles and permissions")}</Link>
             </DropdownMenuItem>
           ) : undefined
         }
@@ -117,16 +114,7 @@ export default function EmployeesPage() {
         ))}
       </ListPage>
 
-      {groupsOpen && <GroupManagement onClose={() => setGroupsOpen(false)} />}
-      <AppDialog
-        open={open}
-        onOpenChange={setOpen}
-        title={t("Add employee")}
-        size="md"
-        contentClassName="max-h-[90vh] overflow-y-auto"
-      >
-        <EmployeeForm onClose={() => setOpen(false)} />
-      </AppDialog>
+      {open && <EmployeeForm onClose={() => setOpen(false)} />}
     </div>
   );
 }

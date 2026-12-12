@@ -189,7 +189,12 @@ class SubmissionColumnsTests(TestCase):
         item.data = {"__system": {"submitterId": "123", "submitterName": "Inspector"}}
         item.save()
         user = get_user_model().objects.create_user(username="scoped", restrict_checklist_access=True)
-        user.user_permissions.add(Permission.objects.get(content_type__app_label="establishments", codename="view_establishment"))
+        user.user_permissions.add(
+            Permission.objects.get(content_type__app_label="establishments", codename="view_establishment"),
+            Permission.objects.get(
+                content_type__app_label="integrations", codename="view_collectionsubmission"
+            ),
+        )
         self.client.force_authenticate(user)
         self.assertEqual(self.client.get("/api/v1/submissions/users/").data["submitters"], [])
         self.assertEqual(self.client.get("/api/v1/submissions/", {"submitter": "odk:1:123"}).data["count"], 0)
@@ -237,7 +242,12 @@ class SubmissionColumnsTests(TestCase):
         other_deployment = FormDeployment.objects.create(checklist=other_checklist, provider="odk", project_id="1", form_id="hidden")
         CollectionSubmission.objects.create(deployment=other_deployment, submission_id="hidden", data={"result_pct": "100"})
         user = get_user_model().objects.create_user(username="sort-scoped", restrict_checklist_access=True)
-        user.user_permissions.add(Permission.objects.get(content_type__app_label="establishments", codename="view_establishment"))
+        user.user_permissions.add(
+            Permission.objects.get(content_type__app_label="establishments", codename="view_establishment"),
+            Permission.objects.get(
+                content_type__app_label="integrations", codename="view_collectionsubmission"
+            ),
+        )
         user.allowed_checklists.add(self.checklist)
         self.client.force_authenticate(user)
         response = self.client.get("/api/v1/submissions/", {"ordering": "-score"})
@@ -281,7 +291,12 @@ class SubmissionColumnsTests(TestCase):
         response = self.client.get("/api/v1/establishments/", {"ordering": "last_inspection_at"})
         self.assertEqual([row["name"] for row in response.data["results"]], ["Pharmacy", "Other", "No inspections"])
         user = get_user_model().objects.create_user(username="restricted", restrict_checklist_access=True)
-        user.user_permissions.add(Permission.objects.get(content_type__app_label="establishments", codename="view_establishment"))
+        user.user_permissions.add(
+            Permission.objects.get(content_type__app_label="establishments", codename="view_establishment"),
+            Permission.objects.get(
+                content_type__app_label="integrations", codename="view_collectionsubmission"
+            ),
+        )
         self.client.force_authenticate(user)
         response = self.client.get("/api/v1/establishments/")
         self.assertEqual([row["inspection_count"] for row in response.data["results"]], [0, 0, 0])

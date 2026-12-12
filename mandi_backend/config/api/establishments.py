@@ -384,12 +384,25 @@ class RegistryCatalog(APIView):
             else:
                 system["searchable"] = system["adapter"] in ADAPTERS
         systems.sort(key=lambda item: (item["code"] != "licensing", item["name"]))
+        from apps.accounts.services import allowed_establishment_type_ids, allowed_province_ids
         from apps.core.models import District, Province
+        types = EstablishmentType.objects.filter(is_active=True)
+        provinces = Province.objects.filter(is_active=True)
+        districts = District.objects.filter(is_active=True)
+        allowed_types = allowed_establishment_type_ids(request.user)
+        if allowed_types is not None:
+            types = types.filter(pk__in=allowed_types)
+        allowed_provinces = allowed_province_ids(request.user)
+        if allowed_provinces is not None:
+            provinces = provinces.filter(pk__in=allowed_provinces)
+            districts = districts.filter(province_id__in=allowed_provinces)
         return Response({
-            "types": list(EstablishmentType.objects.filter(is_active=True).values("code", "name")),
+            "types": list(types.values("code", "name")),
             "systems": systems,
-            "provinces": list(Province.objects.filter(is_active=True).values("id", "name", "name_local")),
-            "districts": list(District.objects.filter(is_active=True).values("id", "name", "name_local", "province_id")),
+            "provinces": list(provinces.values("id", "name", "name_local")),
+            "districts": list(
+                districts.values("id", "name", "name_local", "province_id")
+            ),
         })
 
 
@@ -442,7 +455,7 @@ class RegistrySystems(APIView):
         from apps.integrations.registry import ADAPTERS
         from apps.integrations.models import ProvinceMapping, DistrictMapping
 
-        accounts.require(request.user, "establishments.view_establishment")
+        accounts.require(request.user, "establishments.view_externalsystem")
         can_trigger = all(
             request.user.has_perm(f"establishments.{permission}")
             for permission in REGISTRY_SYNC_PERMISSIONS

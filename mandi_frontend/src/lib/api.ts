@@ -100,6 +100,7 @@ export type EmployeeChecklistInfo = {
 };
 export type EmployeeDetail = Employee & {
   is_superuser: boolean;
+  has_collection_access?: boolean;
   date_joined: string;
   last_login: string | null;
   groups_info: EmployeeGroupInfo[];
@@ -136,11 +137,20 @@ export type CollectionProjectDirectory = {
   projects: CollectionProject[];
   error: string;
 };
+export type AccessScope = {
+  restrict_province_access: boolean;
+  province_ids: number[];
+  restrict_establishment_type_access: boolean;
+  establishment_type_ids: string[];
+  restrict_checklist_access: boolean;
+  checklist_ids: number[];
+};
 export type Session = {
   user: Employee;
   permissions: string[];
   mfa_required?: boolean;
   mfa_enabled?: boolean;
+  scope?: AccessScope;
 };
 export type Page<T> = { count: number; next: string | null; previous: string | null; results: T[] };
 export type Establishment = {

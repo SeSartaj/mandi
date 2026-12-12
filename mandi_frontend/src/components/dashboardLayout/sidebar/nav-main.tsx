@@ -22,6 +22,7 @@ import {
   LayoutDashboard,
   Map as MapIcon,
   Plug,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 import { Link, useLocation } from "react-router";
@@ -31,17 +32,21 @@ import { isLTR } from "@/config/languages";
 import { Can } from "@/components/Can";
 import { establishmentKindPluralLabel } from "@/features/shared/labels";
 const items = [
-  ["/reports", "Inspection coverage", ClipboardCheck, "establishments.view_establishment"],
-  ["/work", "Inspection work", ClipboardCheck, "inspections.view_inspectiontask"],
-  ["/unmatched", "Unmatched submissions", ClipboardCheck, "integrations.review_collectionsubmission"],
+  [
+    "/unmatched",
+    "Unmatched submissions",
+    ClipboardCheck,
+    "integrations.review_collectionsubmission",
+  ],
   ["/operations", "Operating status", Plug, "inspections.deploy_checklist"],
   ["/", "Overview", LayoutDashboard, "establishments.view_establishment"],
   ["/map", "Establishment map", MapIcon, "establishments.view_establishment"],
   ["/establishments", "Establishments", Building2, "establishments.view_establishment"],
-  ["/external-systems", "External systems", Plug, "establishments.view_establishment"],
-  ["/submissions", "Submissions", ClipboardCheck, "establishments.view_establishment"],
+  ["/external-systems", "External systems", Plug, "establishments.view_externalsystem"],
+  ["/submissions", "Submissions", ClipboardCheck, "integrations.view_collectionsubmission"],
   ["/checklists", "Checklists", FileSpreadsheet, "inspections.view_checklist"],
   ["/employees", "Employees", Users, "accounts.view_user"],
+  ["/access", "Roles and permissions", ShieldCheck, "auth.view_group"],
 ] as const;
 export function NavMain() {
   const { t } = useTranslation();
@@ -113,13 +118,14 @@ export function NavMain() {
                           setEstablishmentMenuOpen(false);
                           setOpenMobile(false);
                         }}
-                        className="mb-1 block rounded-md px-2 py-1.5 text-start text-sm font-semibold transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                        className="hover:bg-sidebar-accent hover:text-sidebar-accent-foreground mb-1 block rounded-md px-2 py-1.5 text-start text-sm font-semibold transition-colors"
                       >
                         {t(title)}
                       </Link>
                       <div className="flex flex-col gap-1">
                         {(catalog.data?.types ?? []).map((type) => {
-                          const active = pathname === "/establishments" && selectedKind === type.code;
+                          const active =
+                            pathname === "/establishments" && selectedKind === type.code;
                           return (
                             <Link
                               key={type.code}
@@ -129,8 +135,10 @@ export function NavMain() {
                                 setOpenMobile(false);
                               }}
                               aria-current={active ? "page" : undefined}
-                              className={`rounded-md px-2 py-1.5 text-start text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${
-                                active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : ""
+                              className={`hover:bg-sidebar-accent hover:text-sidebar-accent-foreground rounded-md px-2 py-1.5 text-start text-sm transition-colors ${
+                                active
+                                  ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                                  : ""
                               }`}
                             >
                               {t(establishmentKindPluralLabel(type.code, type.name))}
@@ -145,7 +153,7 @@ export function NavMain() {
                 <Collapsible open={establishmentsOpen} onOpenChange={setEstablishmentsOpen} asChild>
                   <SidebarMenuItem>
                     <div
-                      className={`flex w-full items-center rounded-md transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-within:bg-sidebar-accent ${
+                      className={`hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-within:bg-sidebar-accent flex w-full items-center rounded-md transition-colors ${
                         establishmentActive
                           ? "bg-sidebar-accent text-sidebar-accent-foreground"
                           : ""

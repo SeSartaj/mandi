@@ -46,7 +46,15 @@ class EstablishmentAccessTests(TestCase):
         self.assertEqual(response.data["allowed_establishment_types"], [self.types[0].pk])
         self.client.force_authenticate(self.user)
         self.user.user_permissions.add(Permission.objects.get(codename="change_user"))
-        self.assertEqual(self.client.patch(f"/api/v1/employees/{self.user.pk}/", {"restrict_province_access": False}, format="json").status_code, 403)
+        # A manager cannot widen their own access; another manager must do it.
+        response = self.client.patch(
+            f"/api/v1/employees/{self.user.pk}/",
+            {"restrict_province_access": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.restrict_province_access)
 
     def test_restricted_registry_search_is_denied(self):
         self.user.user_permissions.add(Permission.objects.get(codename="view_sourcelink"))

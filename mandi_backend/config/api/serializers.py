@@ -19,6 +19,7 @@ class UserSerializer(serializers.ModelSerializer):
 class EmployeeDetailSerializer(UserSerializer):
     groups_info = serializers.SerializerMethodField()
     allowed_checklists_info = serializers.SerializerMethodField()
+    has_collection_access = serializers.SerializerMethodField()
 
     class Meta(UserSerializer.Meta):
         fields = UserSerializer.Meta.fields + (
@@ -26,7 +27,13 @@ class EmployeeDetailSerializer(UserSerializer):
             "last_login",
             "groups_info",
             "allowed_checklists_info",
+            "has_collection_access",
         )
+
+    def get_has_collection_access(self, obj):
+        from apps.integrations.models import CollectorGrant
+
+        return CollectorGrant.objects.filter(user=obj, active=True).exists()
 
     def get_groups_info(self, obj):
         return [
@@ -56,6 +63,18 @@ class EmployeeInput(serializers.Serializer):
 
     group_ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1), required=False, default=list
+    )
+    restrict_checklist_access = serializers.BooleanField(required=False)
+    checklist_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, default=list
+    )
+    restrict_province_access = serializers.BooleanField(required=False)
+    restrict_establishment_type_access = serializers.BooleanField(required=False)
+    province_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, default=list
+    )
+    establishment_type_ids = serializers.ListField(
+        child=serializers.SlugField(), required=False, default=list
     )
 
 
@@ -290,3 +309,5 @@ class EmployeeUpdate(serializers.Serializer):
     restrict_establishment_type_access = serializers.BooleanField(required=False)
     province_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), required=False)
     establishment_type_ids = serializers.ListField(child=serializers.SlugField(), required=False)
+    # Explicit confirmation: revoke ODK Collect access, then apply the new scope.
+    revoke_collection_access = serializers.BooleanField(required=False, default=False)

@@ -233,7 +233,13 @@ def get_establishment(actor, pk):
 
 def list_establishment_types(actor):
     require(actor, "establishments.view_establishment")
-    return EstablishmentType.objects.order_by("name")
+    from apps.accounts.services import allowed_establishment_type_ids
+
+    queryset = EstablishmentType.objects.order_by("name")
+    allowed = allowed_establishment_type_ids(actor)
+    if allowed is not None:
+        queryset = queryset.filter(pk__in=allowed)
+    return queryset
 
 
 @transaction.atomic

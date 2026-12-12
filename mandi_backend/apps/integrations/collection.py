@@ -184,7 +184,7 @@ def submissions(
     submitter=None,
     review_status=None,
 ):
-    require(actor, "establishments.view_establishment")
+    require(actor, "integrations.view_collectionsubmission")
     qs = CollectionSubmission.objects.select_related(
         "deployment__checklist", "establishment", "reviewed_by"
     )
@@ -423,8 +423,15 @@ def store_remote_submission(deployment, remote):
 
 @transaction.atomic
 def provision(actor, user, checklist_ids):
-    if actor.has_establishment_restrictions and not actor.is_superuser:
-        raise ValidationError("Collection access cannot enforce establishment restrictions.")
+    # Scoped managers may hand out collection access to their own team; Central
+    # applies the employee's province/type scope as actor properties.
+    from apps.accounts.services import employee_within_scope
+
+    require(actor, "accounts.change_user")
+    if not actor.is_superuser and not employee_within_scope(actor, user):
+        raise ValidationError(
+            "You can only give collection access to employees within your own access."
+        )
     if isinstance(checklist_ids, int):
         checklist_ids = [checklist_ids]
     checklist_ids = sorted({int(checklist_id) for checklist_id in checklist_ids})

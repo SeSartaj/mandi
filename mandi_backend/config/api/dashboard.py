@@ -37,30 +37,62 @@ class DashboardSummary(APIView):
         series_start = today - timedelta(days=29)
         inspection_start = now - timedelta(days=90)
 
-        submissions = collection.submissions(request.user)
-        submission_totals = submissions.aggregate(
-            total=Count("pk"),
-            today=Count(
-                "pk", filter=Q(submitted_at__gte=today_start, submitted_at__lt=tomorrow_start)
-            ),
-            this_week=Count(
-                "pk", filter=Q(submitted_at__gte=week_start, submitted_at__lt=tomorrow_start)
-            ),
-            this_month=Count(
-                "pk", filter=Q(submitted_at__gte=month_start, submitted_at__lt=tomorrow_start)
-            ),
+        # Submission metrics need their own permission; roles that only browse
+        # establishments or manage employees still get the rest of the overview.
+        can_view_submissions = request.user.has_perm(
+            "integrations.view_collectionsubmission"
         )
-        daily_counts = {
-            item["day"]: item["count"]
-            for item in submissions.filter(
-                submitted_at__gte=start_of_day(series_start),
-                submitted_at__lt=tomorrow_start,
+        submissions = (
+            collection.submissions(request.user) if can_view_submissions else None
+        )
+        if submissions is None:
+            submission_totals = {"total": 0, "today": 0, "this_week": 0, "this_month": 0}
+            daily_counts = {}
+            inspected_counts = {}
+            approved_counts = {}
+        else:
+            submission_totals = submissions.aggregate(
+                total=Count("pk"),
+                today=Count(
+                    "pk",
+                    filter=Q(submitted_at__gte=today_start, submitted_at__lt=tomorrow_start),
+                ),
+                this_week=Count(
+                    "pk", filter=Q(submitted_at__gte=week_start, submitted_at__lt=tomorrow_start)
+                ),
+                this_month=Count(
+                    "pk", filter=Q(submitted_at__gte=month_start, submitted_at__lt=tomorrow_start)
+                ),
             )
-            .order_by()
-            .annotate(day=TruncDate("submitted_at", tzinfo=local_tz))
-            .values("day")
-            .annotate(count=Count("pk"))
-        }
+            daily_counts = {
+                item["day"]: item["count"]
+                for item in submissions.filter(
+                    submitted_at__gte=start_of_day(series_start),
+                    submitted_at__lt=tomorrow_start,
+                )
+                .order_by()
+                .annotate(day=TruncDate("submitted_at", tzinfo=local_tz))
+                .values("day")
+                .annotate(count=Count("pk"))
+            }
+            inspected_submissions = submissions.filter(
+                establishment__isnull=False,
+                submitted_at__gte=inspection_start,
+            ).exclude(review_status="rejected")
+            inspected_counts = dict(
+                inspected_submissions.order_by()
+                .values("establishment__kind_id")
+                .annotate(inspected=Count("establishment_id", distinct=True))
+                .values_list("establishment__kind_id", "inspected")
+            )
+            approved_counts = dict(
+                inspected_submissions.filter(review_status="approved")
+                .order_by()
+                .values("establishment__kind_id")
+                .annotate(total=Count("establishment_id", distinct=True))
+                .values_list("establishment__kind_id", "total")
+            )
+
         submission_series = [
             {
                 "date": (series_start + timedelta(days=offset)).isoformat(),
@@ -69,22 +101,14 @@ class DashboardSummary(APIView):
             for offset in range(30)
         ]
 
-        inspected_submissions = submissions.filter(
-            establishment__isnull=False,
-            submitted_at__gte=inspection_start,
-        ).exclude(review_status="rejected")
-        inspected_counts = dict(
-            inspected_submissions.order_by()
-            .values("establishment__kind_id")
-            .annotate(inspected=Count("establishment_id", distinct=True))
-            .values_list("establishment__kind_id", "inspected")
-        )
-        approved_counts = dict(inspected_submissions.filter(review_status="approved").order_by().values("establishment__kind_id").annotate(total=Count("establishment_id", distinct=True)).values_list("establishment__kind_id", "total"))
-
         types = establishments.list_establishment_types(request.user)
         employee_count = None
         if request.user.has_perm("accounts.view_user"):
-            employee_count = get_user_model().objects.count()
+            from apps.accounts.services import scope_employees
+
+            employee_count = scope_employees(
+                request.user, get_user_model().objects.all()
+            ).count()
 
         return Response(
             {
@@ -112,11 +136,19 @@ class DashboardSummary(APIView):
 
 class DashboardEmployeeActivity(APIView):
     def get(self, request):
-        from apps.accounts.services import require, scope_checklists
+        from apps.accounts.services import require, scope_checklists, scope_employees
         from apps.integrations.models import CollectorGrant
 
         require(request.user, "accounts.view_user")
-        users = list(get_user_model().objects.order_by("display_name", "username"))
+        users = list(
+            scope_employees(
+                request.user, get_user_model().objects.order_by("display_name", "username")
+            )
+        )
+        if not request.user.has_perm("integrations.view_collectionsubmission"):
+            # Counting submissions needs its own permission; show an empty list
+            # instead of failing the whole overview for employee-only roles.
+            return Response([])
         grants = scope_checklists(
             request.user,
             CollectorGrant.objects.all(),

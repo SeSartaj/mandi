@@ -10,7 +10,12 @@ import { AppLoader } from "@/components/public/AppLoader";
 import { Button } from "@/components/ui/button";
 import LoginPage from "@/features/auth/LoginPage";
 import SecurityPage from "@/features/auth/SecurityPage";
-import { CoveragePage, WorkPage, UnmatchedPage, OperatingPage } from "@/features/operations/OperationsPages";
+import {
+  CoveragePage,
+  WorkPage,
+  UnmatchedPage,
+  OperatingPage,
+} from "@/features/operations/OperationsPages";
 import { isRTL } from "@/config/languages";
 import "@/i18n";
 import { api, errorMessage } from "@/lib/api";
@@ -24,17 +29,14 @@ const SubmissionDetailPage = lazy(() => import("@/features/checklists/Submission
 const DashboardPage = lazy(() => import("@/features/dashboard/DashboardPage"));
 const EmployeeDetailPage = lazy(() => import("@/features/employees/EmployeeDetailPage"));
 const EmployeesPage = lazy(() => import("@/features/employees/EmployeesPage"));
+const AccessPage = lazy(() => import("@/features/access/AccessPage"));
 const EstablishmentDetailPage = lazy(
   () => import("@/features/establishments/EstablishmentDetailPage"),
 );
 const SourceDetailPage = lazy(() => import("@/features/establishments/SourceDetailPage"));
 const EstablishmentsPage = lazy(() => import("@/features/establishments/EstablishmentsPage"));
-const EstablishmentsMapPage = lazy(
-  () => import("@/features/establishments/EstablishmentsMapPage"),
-);
-const ExternalSystemsPage = lazy(
-  () => import("@/features/establishments/ExternalSystemsPage"),
-);
+const EstablishmentsMapPage = lazy(() => import("@/features/establishments/EstablishmentsMapPage"));
+const ExternalSystemsPage = lazy(() => import("@/features/establishments/ExternalSystemsPage"));
 const SubmissionsPage = lazy(() => import("@/features/submissions/SubmissionsPage"));
 
 export default function App() {
@@ -105,17 +107,55 @@ export default function App() {
     );
   }
 
-  if (me.data.mfa_required && !me.data.mfa_enabled) return <SecurityPage onComplete={() => { void me.refetch(); }} />;
+  if (me.data.mfa_required && !me.data.mfa_enabled)
+    return (
+      <SecurityPage
+        onComplete={() => {
+          void me.refetch();
+        }}
+      />
+    );
 
   return (
     <SessionContext.Provider value={{ ...me.data, signout }}>
       <Routes>
         <Route element={<DashboardLayout />}>
           <Route path="/security" element={<SecurityPage />} />
-          <Route path="/reports" element={<Can permission="establishments.view_establishment" fallback={<PermissionDenied />}><CoveragePage /></Can>} />
-          <Route path="/work" element={<Can permission="inspections.view_inspectiontask" fallback={<PermissionDenied />}><WorkPage /></Can>} />
-          <Route path="/unmatched" element={<Can permission="integrations.review_collectionsubmission" fallback={<PermissionDenied />}><UnmatchedPage /></Can>} />
-          <Route path="/operations" element={<Can permission="inspections.deploy_checklist" fallback={<PermissionDenied />}><OperatingPage /></Can>} />
+          <Route
+            path="/reports"
+            element={
+              <Can permission="establishments.view_establishment" fallback={<PermissionDenied />}>
+                <CoveragePage />
+              </Can>
+            }
+          />
+          <Route
+            path="/work"
+            element={
+              <Can permission="inspections.view_inspectiontask" fallback={<PermissionDenied />}>
+                <WorkPage />
+              </Can>
+            }
+          />
+          <Route
+            path="/unmatched"
+            element={
+              <Can
+                permission="integrations.review_collectionsubmission"
+                fallback={<PermissionDenied />}
+              >
+                <UnmatchedPage />
+              </Can>
+            }
+          />
+          <Route
+            path="/operations"
+            element={
+              <Can permission="inspections.deploy_checklist" fallback={<PermissionDenied />}>
+                <OperatingPage />
+              </Can>
+            }
+          />
           <Route
             path="/"
             element={
@@ -166,7 +206,7 @@ export default function App() {
           <Route
             path="/external-systems"
             element={
-              <Can permission="establishments.view_establishment" fallback={<PermissionDenied />}>
+              <Can permission="establishments.view_externalsystem" fallback={<PermissionDenied />}>
                 <ExternalSystemsPage />
               </Can>
             }
@@ -190,7 +230,10 @@ export default function App() {
           <Route
             path="/submissions"
             element={
-              <Can permission="establishments.view_establishment" fallback={<PermissionDenied />}>
+              <Can
+                permission="integrations.view_collectionsubmission"
+                fallback={<PermissionDenied />}
+              >
                 <SubmissionsPage />
               </Can>
             }
@@ -198,7 +241,10 @@ export default function App() {
           <Route
             path="/submissions/:id"
             element={
-              <Can permission="establishments.view_establishment" fallback={<PermissionDenied />}>
+              <Can
+                permission="integrations.view_collectionsubmission"
+                fallback={<PermissionDenied />}
+              >
                 <SubmissionDetailPage />
               </Can>
             }
@@ -208,6 +254,14 @@ export default function App() {
             element={
               <Can permission="accounts.view_user" fallback={<PermissionDenied />}>
                 <EmployeesPage />
+              </Can>
+            }
+          />
+          <Route
+            path="/access"
+            element={
+              <Can permission="auth.view_group" fallback={<PermissionDenied />}>
+                <AccessPage />
               </Can>
             }
           />

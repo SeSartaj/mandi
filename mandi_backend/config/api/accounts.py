@@ -86,11 +86,21 @@ class EmployeeDetail(APIView):
 class AccessOptions(APIView):
     def get(self, request):
         accounts.require(request.user, "accounts.view_user")
+        from apps.accounts.services import allowed_establishment_type_ids, allowed_province_ids
         from apps.core.models import Province
         from apps.establishments.models import EstablishmentType
+        provinces = Province.objects.filter(is_active=True)
+        types = EstablishmentType.objects.filter(is_active=True)
+        # A restricted manager may only hand out access they hold themselves.
+        allowed_provinces = allowed_province_ids(request.user)
+        if allowed_provinces is not None:
+            provinces = provinces.filter(pk__in=allowed_provinces)
+        allowed_types = allowed_establishment_type_ids(request.user)
+        if allowed_types is not None:
+            types = types.filter(pk__in=allowed_types)
         return Response({
-            "provinces": list(Province.objects.filter(is_active=True).values("id", "name", "name_local")),
-            "types": list(EstablishmentType.objects.filter(is_active=True).values("code", "name")),
+            "provinces": list(provinces.values("id", "name", "name_local")),
+            "types": list(types.values("code", "name")),
         })
 
 
@@ -98,11 +108,37 @@ class GroupManagement(APIView):
     def get(self, request):
         from django.contrib.auth.models import Permission
         accounts.require(request.user, "auth.view_group")
-        if not request.user.is_superuser:
-            from rest_framework.exceptions import PermissionDenied
-            raise PermissionDenied("Only a superuser can manage groups.")
-        return Response({"groups": [{"id": g.pk, "name": g.name, "permission_ids": list(g.permissions.values_list("pk", flat=True))} for g in accounts.permission_groups(request.user)],
-                         "permissions": [{"id": p.pk, "name": p.name, "code": f"{p.content_type.app_label}.{p.codename}"} for p in Permission.objects.select_related("content_type").order_by("content_type__app_label", "codename")]})
+        groups = accounts.permission_groups(request.user).prefetch_related("permissions")
+        permissions = (
+            Permission.objects.select_related("content_type")
+            .order_by("content_type__app_label", "content_type__model", "codename")
+        )
+        return Response(
+            {
+                "groups": [
+                    {
+                        "id": group.pk,
+                        "name": group.name,
+                        "permission_ids": sorted(
+                            permission.pk for permission in group.permissions.all()
+                        ),
+                        "member_count": group.user_set.count(),
+                    }
+                    for group in groups
+                ],
+                "permissions": [
+                    {
+                        "id": permission.pk,
+                        "name": permission.name,
+                        "code": f"{permission.content_type.app_label}.{permission.codename}",
+                        "app_label": permission.content_type.app_label,
+                        "model": permission.content_type.model,
+                        "codename": permission.codename,
+                    }
+                    for permission in permissions
+                ],
+            }
+        )
 
     def post(self, request):
         return self.save(request)

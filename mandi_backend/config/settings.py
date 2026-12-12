@@ -126,6 +126,11 @@ ODK_PASSWORD = os.getenv("ODK_PASSWORD", "")
 ODK_TIMEOUT = float(os.getenv("ODK_TIMEOUT", "90"))
 ODK_ENTITY_LIST = os.getenv("ODK_ENTITY_LIST", "establishments").strip()
 ODK_ENTITY_BATCH_SIZE = int(os.getenv("ODK_ENTITY_BATCH_SIZE", "250"))
+# Collect uploads finalized forms as soon as connectivity returns.
+# One of: off, wifi_only, cellular_only, wifi_and_cellular.
+ODK_AUTOSEND = os.getenv("ODK_AUTOSEND", "wifi_and_cellular").strip()
+# When 1, the access QR hides the auto-send switch so collectors cannot disable it.
+ODK_AUTOSEND_LOCKED = os.getenv("ODK_AUTOSEND_LOCKED", "0").strip() in ("1", "true", "yes")
 ENTITY_SYNC_INTERVAL = int(os.getenv("ENTITY_SYNC_INTERVAL", "300"))
 STATIC_ROOT = BASE_DIR / "staticfiles"
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

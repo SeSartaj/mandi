@@ -29,6 +29,7 @@ export function GlobalBreadcrumb() {
     unmatched: "Unmatched submissions",
     operations: "Operating status",
     security: "Security",
+    access: "Roles and permissions",
   };
   const items: { label: string; href?: string }[] = [
     { label: "Overview", href: section ? "/" : undefined },

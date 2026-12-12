@@ -38,4 +38,22 @@ def session(user):
         "permissions": sorted(user.get_all_permissions()),
         "mfa_required": needs_mfa(user),
         "mfa_enabled": MfaDevice.objects.filter(user=user, enabled=True).exists(),
+        "scope": scope(user),
+    }
+
+
+def scope(user):
+    """The viewer's own access scope, so managers can prefill delegated access."""
+    return {
+        "restrict_province_access": user.restrict_province_access
+        and not user.is_superuser,
+        "province_ids": list(user.allowed_provinces.values_list("pk", flat=True)),
+        "restrict_establishment_type_access": user.restrict_establishment_type_access
+        and not user.is_superuser,
+        "establishment_type_ids": list(
+            user.allowed_establishment_types.values_list("pk", flat=True)
+        ),
+        "restrict_checklist_access": user.restrict_checklist_access
+        and not user.is_superuser,
+        "checklist_ids": list(user.allowed_checklists.values_list("pk", flat=True)),
     }

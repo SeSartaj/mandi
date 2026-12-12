@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api, errorMessage } from "@/lib/api";
 import { notify } from "@/lib/notify";
-import { useSession } from "@/lib/session";
 import type { Checklist, EmployeeDetail } from "@/lib/api";
 
 type PermissionGroup = { id: number; name: string };
@@ -58,7 +57,6 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
   const [groups, setGroups] = useState(employee.groups);
   const [restricted, setRestricted] = useState(employee.restrict_checklist_access);
   const [allowed, setAllowed] = useState(employee.allowed_checklists);
-  const { user } = useSession();
   const [provinceRestricted, setProvinceRestricted] = useState(employee.restrict_province_access);
   const [typeRestricted, setTypeRestricted] = useState(employee.restrict_establishment_type_access);
   const [provinces, setProvinces] = useState(employee.allowed_provinces);
@@ -72,7 +70,7 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
           types: { code: string; name: string }[];
         }>("/access-options/")
       ).data,
-    enabled: user.is_superuser,
+    enabled: !employee.is_superuser,
   });
 
   const permissionGroups = useQuery({
@@ -86,7 +84,7 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
   );
 
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (revokeAccess: boolean) => {
       const values: Record<string, unknown> = { display_name: name, position };
       if (email !== employee.email) values.email = email;
       const password = passwordForm.getValues("password");
@@ -105,6 +103,7 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
         values.province_ids = provinces;
       if (JSON.stringify(types) !== JSON.stringify(employee.allowed_establishment_types))
         values.establishment_type_ids = types;
+      if (revokeAccess) values.revoke_collection_access = true;
       return api.patch<EmployeeDetail>(`/employees/${employee.id}/`, values);
     },
     onSuccess: (response) => {
@@ -122,6 +121,14 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
 
   const toggle = (list: number[], id: number) =>
     list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+
+  const scopeChanged =
+    provinceRestricted !== employee.restrict_province_access ||
+    typeRestricted !== employee.restrict_establishment_type_access ||
+    JSON.stringify(provinces) !== JSON.stringify(employee.allowed_provinces) ||
+    JSON.stringify(types) !== JSON.stringify(employee.allowed_establishment_types);
+  const revokesCollectAccess = scopeChanged && Boolean(employee.has_collection_access);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   return (
     <AppDialog
@@ -268,9 +275,20 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
           )}
         </section>
 
-        {user.is_superuser && (
+        {/* Superusers always have full access, so scoping only applies to others. */}
+        {!employee.is_superuser && (
           <section className="space-y-4 rounded-xl border p-4">
             <h3 className="font-semibold">{t("Establishment access")}</h3>
+            {employee.has_collection_access ? (
+              <p
+                role="status"
+                className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm"
+              >
+                {t(
+                  "This employee has ODK Collect access. Saving a change here revokes it, and they must scan a new access QR code before they can collect again. Forms already filled in on their device stay on the device until they are sent with new access.",
+                )}
+              </p>
+            ) : null}
             {options.isPending && <p className="text-muted-foreground text-sm">{t("Loading…")}</p>}
             {options.error && (
               <AppErrorState
@@ -364,10 +382,50 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
             type="button"
             loading={save.isPending}
             loadingLabel={t("Saving…")}
-            onClick={() => save.mutate()}
+            onClick={() => (revokesCollectAccess ? setConfirmRevoke(true) : save.mutate(false))}
           />
         </div>
       </div>
+
+      <AppDialog
+        open={confirmRevoke}
+        onOpenChange={setConfirmRevoke}
+        title={t("Revoke ODK Collect access?")}
+        description={t("The new province and establishment type access applies immediately.")}
+        size="sm"
+        footer={
+          <>
+            <CancelButton
+              type="button"
+              variant="secondary"
+              onClick={() => setConfirmRevoke(false)}
+              disabled={save.isPending}
+            />
+            <SaveButton
+              type="button"
+              label={t("Revoke and save")}
+              loading={save.isPending}
+              onClick={() => {
+                setConfirmRevoke(false);
+                save.mutate(true);
+              }}
+            />
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <p>
+            {t(
+              "This employee's collection access will be revoked before the new establishment access is saved. Their device keeps the forms it already downloaded.",
+            )}
+          </p>
+          <p className="text-muted-foreground">
+            {t(
+              "Forms filled in but not yet sent stay in ODK Collect on the device. They can be sent once the employee scans a new access QR code from their profile.",
+            )}
+          </p>
+        </div>
+      </AppDialog>
     </AppDialog>
   );
 }
