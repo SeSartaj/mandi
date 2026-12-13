@@ -1,6 +1,6 @@
 {
   "common": {
-    "appName": "ماندي",
+    "appName": "د څارنې او پلټنې سیستم",
     "cancel": "لغوه",
     "close": "تړل",
     "back": "شاته"
@@ -176,7 +176,7 @@
     "description": "د درملو، درملتونونو او درملي خدمتونو په اړه ستاسو د اندېښنو لپاره ځانګړې برخه."
   },
   "mandi": {
-    "appName": "ماندي",
+    "appName": "د څارنې او پلټنې سیستم",
     "loginDescription": "د خپلو تاسیساتو او تفتیش کاري چاپېریال ته ننوځئ.",
     "email": "برېښنالیک",
     "emailPlaceholder": "name@example.org",
@@ -208,7 +208,7 @@
     "inspectionsThisYear": "سږ کال",
     "inspectionHistory": "د تفتیش مخینه",
     "dateUnavailable": "نېټه نشته",
-    "connectionFailed": "له ماندي سره اړیکه نه شته. د API پته او اړیکه وګورئ.",
+    "connectionFailed": "له د څارنې او پلټنې سیستم سره اړیکه نه شته. د API پته او اړیکه وګورئ.",
     "launchOdkCollect": "ODK Collect پرانیستل",
     "odkCollectUnavailableTitle": "ODK Collect نه شته",
     "odkCollectUnavailable": "ODK Collect په دې وسیله نصب او تنظیم کړئ، بیا هڅه وکړئ."

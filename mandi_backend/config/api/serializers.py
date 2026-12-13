@@ -248,6 +248,7 @@ class ChecklistSerializer(serializers.ModelSerializer):
 
 class Filters(serializers.Serializer):
     search = serializers.CharField(required=False, allow_blank=True)
+    search_fields = serializers.CharField(required=False, allow_blank=True)
     kind = serializers.CharField(required=False, allow_blank=True)
     province = serializers.CharField(required=False, allow_blank=True)
     district = serializers.CharField(required=False, allow_blank=True)
@@ -271,6 +272,26 @@ class Filters(serializers.Serializer):
         ):
             raise serializers.ValidationError("Start date must be before end date.")
         return data
+
+    def validate_search_fields(self, value):
+        allowed = {
+            "name",
+            "owner",
+            "owner_phone",
+            "address",
+            "province",
+            "district",
+            "license_number",
+        }
+        fields = list(dict.fromkeys(part.strip() for part in value.split(",") if part.strip()))
+        if not fields:
+            return ["name"]
+        unknown = sorted(set(fields) - allowed)
+        if unknown:
+            raise serializers.ValidationError(
+                f"Unsupported establishment search field: {', '.join(unknown)}."
+            )
+        return fields
 
 
 class SubmissionFilters(serializers.Serializer):

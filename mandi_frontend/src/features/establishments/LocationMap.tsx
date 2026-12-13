@@ -22,7 +22,11 @@ type AccuracyFeature = {
   geometry: { type: "Polygon"; coordinates: number[][][] };
 };
 
-function accuracyFeature(latitude: number, longitude: number, radiusMeters: number): AccuracyFeature {
+function accuracyFeature(
+  latitude: number,
+  longitude: number,
+  radiusMeters: number,
+): AccuracyFeature {
   const earthRadiusMeters = 6_371_008.8;
   const angularDistance = radiusMeters / earthRadiusMeters;
   const centerLatitude = (latitude * Math.PI) / 180;
@@ -35,10 +39,12 @@ function accuracyFeature(latitude: number, longitude: number, radiusMeters: numb
       Math.sin(centerLatitude) * Math.cos(angularDistance) +
         Math.cos(centerLatitude) * Math.sin(angularDistance) * Math.cos(bearing),
     );
-    const pointLongitude = centerLongitude + Math.atan2(
-      Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(centerLatitude),
-      Math.cos(angularDistance) - Math.sin(centerLatitude) * Math.sin(pointLatitude),
-    );
+    const pointLongitude =
+      centerLongitude +
+      Math.atan2(
+        Math.sin(bearing) * Math.sin(angularDistance) * Math.cos(centerLatitude),
+        Math.cos(angularDistance) - Math.sin(centerLatitude) * Math.sin(pointLatitude),
+      );
     ring.push([(pointLongitude * 180) / Math.PI, (pointLatitude * 180) / Math.PI]);
   }
 
@@ -145,27 +151,22 @@ export default function LocationMap({
   const currentRow = submissionLocation
     ? undefined
     : nearby.data?.results.find((row) => row.id === id);
-  const currentKind = currentRow?.kind ?? kind ?? "";
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const marker = submissionLocation
-      ? new Marker({ color: "#dc2626", scale: 0.8 })
-          .setLngLat([longitude, latitude])
-          .addTo(map)
-      : new Marker({
-          element: createEstablishmentMarker(currentKind, "", true),
-          anchor: "bottom",
-        })
-          .setLngLat([longitude, latitude])
-          .addTo(map);
+    const marker = new Marker({
+      color: "#EA4335",
+      scale: submissionLocation ? 0.8 : 1,
+    })
+      .setLngLat([longitude, latitude])
+      .addTo(map);
     currentMarkerRef.current = marker;
     marker.getElement().style.zIndex = "10";
     return () => {
       currentMarkerRef.current = null;
       marker.remove();
     };
-  }, [currentKind, latitude, longitude, submissionLocation]);
+  }, [latitude, longitude, submissionLocation]);
   useEffect(() => {
     const marker = currentMarkerRef.current;
     const map = mapRef.current;
@@ -184,7 +185,7 @@ export default function LocationMap({
     } else {
       marker.setPopup(null);
     }
-  }, [address, area, buildPopup, currentKind, currentRow, kind, latitude, longitude, name, t]);
+  }, [address, area, buildPopup, currentRow, kind, latitude, longitude, name, t]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;

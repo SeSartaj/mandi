@@ -47,6 +47,14 @@ def _primary_source_matches(query):
     ))
 
 
+def _source_text_matches(field, value, nested=()):
+    """Search a source text field and its known multilingual object values."""
+    query = Q(**{f"details__{field}__icontains": value})
+    for key in nested:
+        query |= Q(**{f"details__{field}__{key}__icontains": value})
+    return query
+
+
 def _province_matches(provinces):
     """Filter missing catalog locations by the primary source's display name.
 
@@ -172,23 +180,58 @@ def list_establishments(actor, filters):
     qs = scope_establishments(actor, Establishment.objects.all())
     if filters.get("search"):
         search = filters["search"]
-        source_query = (
-            _source_location_matches("province", "icontains", search)
-            | _source_location_matches("district", "icontains", search)
-        )
-        qs = qs.filter(
-            Q(name__icontains=search)
-            | Q(address__icontains=search)
-            | Q(province__name__icontains=search)
-            | Q(province__name_local__icontains=search)
-            | Q(district__name__icontains=search)
-            | Q(district__name_local__icontains=search)
-            | Q(_primary_source_matches(source_query))
-            | _province_matches(Province.objects.filter(
-                Q(name__icontains=search) | Q(name_local__icontains=search),
-                country__code="AF",
-            ))
-        )
+        fields = filters.get("search_fields") or ["name"]
+        sensitive_fields = {"owner", "owner_phone"}
+        if sensitive_fields.intersection(fields) and not actor.has_perm(
+            "establishments.view_sensitive_source_details"
+        ):
+            from rest_framework.exceptions import PermissionDenied
+
+            raise PermissionDenied("You do not have permission to search owner details.")
+
+        search_query = Q(pk__in=[])
+        if "name" in fields:
+            search_query |= Q(name__icontains=search)
+        if "address" in fields:
+            source_address = Q(pk__in=[])
+            for key in ("address", "street", "neighborhood", "village", "house_number", "floor", "market", "landmark"):
+                source_address |= _source_text_matches(
+                    key, search, nested=("name", "name_en", "name_fa", "name_ps")
+                )
+            search_query |= Q(address__icontains=search) | Q(_primary_source_matches(source_address))
+        if "owner" in fields:
+            owner_query = (
+                _source_text_matches("owner", search, nested=("name", "name_en", "name_fa", "name_ps", "first_name", "last_name"))
+                | _source_text_matches("owner_name", search, nested=("name", "name_en", "name_fa", "name_ps"))
+            )
+            search_query |= Q(_primary_source_matches(owner_query))
+        if "owner_phone" in fields:
+            phone_query = (
+                _source_text_matches("owner_phone", search)
+                | _source_text_matches("owner", search, nested=("phone", "phone_number"))
+            )
+            search_query |= Q(_primary_source_matches(phone_query))
+        if "license_number" in fields:
+            search_query |= Q(_primary_source_matches(_source_text_matches("license_number", search)))
+        if "province" in fields:
+            source_query = _source_location_matches("province", "icontains", search)
+            search_query |= (
+                Q(province__name__icontains=search)
+                | Q(province__name_local__icontains=search)
+                | Q(_primary_source_matches(source_query))
+                | _province_matches(Province.objects.filter(
+                    Q(name__icontains=search) | Q(name_local__icontains=search),
+                    country__code="AF",
+                ))
+            )
+        if "district" in fields:
+            source_query = _source_location_matches("district", "icontains", search)
+            search_query |= (
+                Q(district__name__icontains=search)
+                | Q(district__name_local__icontains=search)
+                | Q(_primary_source_matches(source_query))
+            )
+        qs = qs.filter(search_query)
     if filters.get("kind"):
         qs = qs.filter(kind_id=filters["kind"])
     provinces = _province_catalog(filters.get("province"))

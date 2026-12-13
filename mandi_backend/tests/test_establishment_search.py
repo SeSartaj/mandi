@@ -53,8 +53,14 @@ class EstablishmentSearchTests(TestCase):
         self.record("Other", province=self.hirat)
         for search in ("kabul", self.kabul.name_local):
             with self.subTest(search=search):
-                self.assertEqual(self.results(search=search), {"Catalog", "Pending"})
-        self.assertEqual(self.results(search="kabul", province=str(self.hirat.pk)), set())
+                self.assertEqual(
+                    self.results(search=search, search_fields="province"),
+                    {"Catalog", "Pending"},
+                )
+        self.assertEqual(
+            self.results(search="kabul", search_fields="province", province=str(self.hirat.pk)),
+            set(),
+        )
 
     def test_source_search_uses_only_primary_locations_and_preserves_inspection_counts(self):
         obj = self.record("Primary", details={"province": "کابل", "district": {"name_en": "Central district"}})
@@ -68,7 +74,9 @@ class EstablishmentSearchTests(TestCase):
             checklist=checklist, provider="odk", project_id="1", form_id="search",
         )
         CollectionSubmission.objects.create(deployment=deployment, submission_id="1", establishment=obj)
-        self.assertEqual(self.results(search="Central district"), {"Primary"})
+        self.assertEqual(
+            self.results(search="Central district", search_fields="district"), {"Primary"}
+        )
         response = self.client.get("/api/v1/establishments/", {"province": str(self.kabul.pk)})
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["results"][0]["inspection_count"], 1)

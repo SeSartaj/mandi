@@ -33,6 +33,7 @@ import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useListParams } from "@/hooks/useListParams";
 import { useTablePageSize } from "@/hooks/useTablePageSize";
+import { useSession } from "@/lib/session";
 import type { Establishment, Page } from "@/lib/api";
 
 type DistrictFilterOption = {
@@ -54,9 +55,19 @@ const DEFAULT_COLUMNS = [
 type EstablishmentColumn = (typeof DEFAULT_COLUMNS)[number];
 
 const FILTERS_ID = "establishment-filters";
+const SEARCH_FIELD_OPTIONS = [
+  { key: "name", label: "Name" },
+  { key: "owner", label: "Owner" },
+  { key: "owner_phone", label: "Owner phone" },
+  { key: "address", label: "Address" },
+  { key: "province", label: "Province" },
+  { key: "district", label: "District" },
+  { key: "license_number", label: "License number" },
+] as const;
 
 export default function EstablishmentsPage() {
   const { t } = useTranslation();
+  const { permissions } = useSession();
   const establishmentKinds = useEstablishmentKinds();
   const locationName = useLocationName();
   const districtName = useDistrictName();
@@ -70,8 +81,23 @@ export default function EstablishmentsPage() {
   const source = params.get("source") ?? "";
   const isOfficial = params.get("is_official") ?? "";
   const ordering = params.get("ordering") ?? "";
+  const canSearchOwner = permissions.includes("establishments.view_sensitive_source_details");
+  const visibleSearchFields = SEARCH_FIELD_OPTIONS.filter(
+    ({ key }) => canSearchOwner || (key !== "owner" && key !== "owner_phone"),
+  );
+  const configuredSearchFields = params.get("search_fields")
+    ? new Set(params.get("search_fields")!.split(",").filter(Boolean))
+    : new Set(["name"]);
+  const configuredVisibleFields = visibleSearchFields
+    .filter(({ key }) => configuredSearchFields.has(key))
+    .map(({ key }) => key);
+  const selectedSearchFields = configuredVisibleFields.length ? configuredVisibleFields : ["name"];
+  const searchFieldsParam =
+    selectedSearchFields.length === 1 && selectedSearchFields[0] === "name"
+      ? ""
+      : selectedSearchFields.join(",");
   const [advanced, setAdvanced] = useState(
-    Boolean(kind || province || district || source || isOfficial),
+    Boolean(kind || province || district || source || isOfficial || searchFieldsParam),
   );
   const [visibleColumns, setVisibleColumns] = useState<EstablishmentColumn[]>([...DEFAULT_COLUMNS]);
   const [pageSize, setPageSize] = useTablePageSize();
@@ -82,6 +108,7 @@ export default function EstablishmentsPage() {
     "/establishments/",
     {
       search: debouncedSearch,
+      search_fields: searchFieldsParam,
       kind,
       province,
       district,
@@ -100,10 +127,13 @@ export default function EstablishmentsPage() {
     { province },
     { enabled: advanced },
   );
-  const advancedCount = [kind, province, district, source, isOfficial].filter(Boolean).length;
+  const advancedCount =
+    [kind, province, district, source, isOfficial].filter(Boolean).length +
+    (searchFieldsParam ? 1 : 0);
   const clearFilters = () =>
     update({
       search: "",
+      search_fields: "",
       kind: "",
       province: "",
       district: "",
@@ -257,6 +287,38 @@ export default function EstablishmentsPage() {
         onClearFilters={clearFilters}
         filters={
           <div className="space-y-3">
+            <fieldset className="space-y-2 rounded-lg border p-3">
+              <legend className="px-1 text-sm font-medium">{t("Search in")}</legend>
+              <p className="text-muted-foreground text-xs">
+                {t("Name is selected by default. Add fields to broaden the search.")}
+              </p>
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                {visibleSearchFields.map(({ key, label }) => (
+                  <label key={key} className="inline-flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={selectedSearchFields.includes(key)}
+                      disabled={
+                        selectedSearchFields.length === 1 && selectedSearchFields[0] === key
+                      }
+                      onChange={() => {
+                        const next = selectedSearchFields.includes(key)
+                          ? selectedSearchFields.filter((item) => item !== key)
+                          : [...selectedSearchFields, key];
+                        const ordered = SEARCH_FIELD_OPTIONS.filter((field) =>
+                          next.includes(field.key),
+                        ).map((field) => field.key);
+                        update({
+                          search_fields:
+                            ordered.length === 1 && ordered[0] === "name" ? "" : ordered.join(","),
+                        });
+                      }}
+                    />
+                    <span>{t(label)}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <ListFilters>
               <ListFilterField label={t("Type")}>
                 <Select

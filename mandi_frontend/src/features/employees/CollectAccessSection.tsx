@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, QrCode, RefreshCw } from "lucide-react";
+import { AlertTriangle, Copy, KeyRound, QrCode, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { PageSection } from "@/components/PageSection";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { useApiQuery } from "@/features/shared/api";
 import { api, errorMessage } from "@/lib/api";
@@ -383,51 +391,119 @@ export function CollectAccessSection({
           </p>
         ) : null}
 
-        {newCredentials.length > 0 ? (
-          <section className="space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold">{t("New credential")}</h3>
-              <p className="text-muted-foreground text-xs">
-                {t(
-                  "Scan each QR code in ODK Collect, or copy the server URL. Mandi does not store the token.",
-                )}
-              </p>
+        <Dialog
+          open={newCredentials.length > 0}
+          onOpenChange={(open) => {
+            if (!open) setNewCredentials([]);
+          }}
+        >
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>{t("Save ODK access")}</DialogTitle>
+              <DialogDescription>
+                {t("The QR and URL are shown once. Save one now.")}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div
+                role="note"
+                className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+              >
+                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-700" />
+                <div>
+                  <p>{t("Scan it, take a photo, or note the URL before closing.")}</p>
+                  <p className="font-medium">{t("Access stays active until revoked.")}</p>
+                </div>
+              </div>
+              <div className="space-y-3">
+                {newCredentials.map((credential) => (
+                  <article
+                    key={`${credential.project_id}-${credential.remote_id}`}
+                    className="space-y-3 rounded-xl border p-4 text-center"
+                  >
+                    <h3 className="font-semibold">{projectName(credential.project_id)}</h3>
+                    <p className="text-muted-foreground text-sm">
+                      {credential.checklists.map((item) => item.checklist_name).join(", ")}
+                    </p>
+                    {credential.qr ? (
+                      <img
+                        src={credential.qr}
+                        alt={t("ODK Collect settings QR code")}
+                        className="mx-auto w-48 rounded border bg-white p-2"
+                      />
+                    ) : (
+                      <QrCode className="text-muted-foreground mx-auto size-12" />
+                    )}
+                    <div className="mx-auto max-w-xl">
+                      <label
+                        className="mb-1 block text-sm font-medium"
+                        htmlFor={`odk-url-${credential.project_id}`}
+                      >
+                        {t("Server URL")}
+                      </label>
+                      <textarea
+                        id={`odk-url-${credential.project_id}`}
+                        aria-label={t("ODK Collect server URL")}
+                        readOnly
+                        rows={2}
+                        dir="ltr"
+                        className="w-full resize-none rounded border p-2 text-left font-mono text-xs break-all"
+                        value={credential.server_url}
+                      />
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!credential.qr}
+                        onClick={async () => {
+                          try {
+                            if (
+                              !navigator.clipboard?.write ||
+                              typeof ClipboardItem === "undefined"
+                            ) {
+                              throw new Error("Image clipboard is unavailable.");
+                            }
+                            const image = await (await fetch(credential.qr!)).blob();
+                            await navigator.clipboard.write([
+                              new ClipboardItem({ [image.type]: image }),
+                            ]);
+                            notify.success(t("QR code copied."));
+                          } catch {
+                            notify.error(t("Could not copy the QR code."));
+                          }
+                        }}
+                      >
+                        <Copy />
+                        {t("Copy QR code")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(credential.server_url);
+                            notify.success(t("URL copied."));
+                          } catch {
+                            notify.error(t("Could not copy the URL."));
+                          }
+                        }}
+                      >
+                        <Copy />
+                        {t("Copy URL")}
+                      </Button>
+                    </div>
+                  </article>
+                ))}
+              </div>
             </div>
-            <div className="grid gap-3 lg:grid-cols-2">
-              {newCredentials.map((credential) => (
-                <article
-                  key={`${credential.project_id}-${credential.remote_id}`}
-                  className="space-y-3 rounded-xl border p-4"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-semibold">{projectName(credential.project_id)}</h4>
-                  </div>
-                  <p className="text-muted-foreground text-sm">
-                    {credential.checklists.map((item) => item.checklist_name).join(", ")}
-                  </p>
-                  {credential.qr ? (
-                    <img
-                      src={credential.qr}
-                      alt={t("ODK Collect settings QR code")}
-                      className="mx-auto max-w-56 rounded border bg-white p-2"
-                    />
-                  ) : (
-                    <QrCode className="text-muted-foreground mx-auto size-12" />
-                  )}
-                  <textarea
-                    aria-label={t("ODK Collect server URL")}
-                    readOnly
-                    className="w-full rounded border p-2 font-mono text-xs break-all"
-                    value={credential.server_url}
-                  />
-                </article>
-              ))}
-            </div>
-            <Button variant="outline" onClick={() => setNewCredentials([])}>
-              {t("Hide credentials")}
-            </Button>
-          </section>
-        ) : null}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setNewCredentials([])}>
+                {t("I have saved it")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {error ? (
           <p role="alert" className="error-box">
