@@ -58,9 +58,10 @@ class LocationMappingTests(TestCase):
         self.assertIsNone(district)
         self.assertEqual(set(review), {"province", "district"})
         self.assertEqual(before, (Province.objects.count(), District.objects.count()))
-        # Even an external ID equal to a local PK needs review.
+        # A matching canonical name is safe to map even when the external ID
+        # happens to equal a local PK; external IDs are never used as local IDs.
         resolve_locations("licensing", {"province_external_id": str(self.province.pk), "province": self.province.name})
-        self.assertIsNone(ProvinceMapping.objects.get(source_id="licensing").province)
+        self.assertEqual(ProvinceMapping.objects.get(source_id="licensing").province, self.province)
 
     def test_mappings_are_source_scoped_and_survive_renames(self):
         self.approve()
@@ -90,10 +91,10 @@ class LocationMappingTests(TestCase):
         self.assertIsNone(DistrictMapping.objects.get(source_id="survey").district)
 
     def test_name_only_mapping_is_pending_and_scoped_by_parent(self):
-        resolve_locations("survey", {"province": "Hirat", "district": "Injil"})
+        resolve_locations("survey", {"province": "  hIRAT   ", "district": "Injil"})
         parent = ProvinceMapping.objects.get()
+        self.assertEqual(parent.province, self.province)
         self.assertEqual(list(suggestions(parent)), [self.province])
-        self.assertIsNone(parent.province)
         resolve_locations("survey", {"province": "Kabul", "district": "Injil"})
         self.assertEqual(DistrictMapping.objects.count(), 2)
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, QrCode, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -7,7 +7,7 @@ import { PageSection } from "@/components/PageSection";
 import { AppErrorState } from "@/components/public/AppErrorState";
 import { AppLoader } from "@/components/public/AppLoader";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { useApiQuery } from "@/features/shared/api";
 import { api, errorMessage } from "@/lib/api";
 import { notify } from "@/lib/notify";
@@ -24,61 +24,46 @@ import type {
 type Props = {
   employee: EmployeeDetail;
   checklists: Checklist[];
+  checklistsLoading: boolean;
   projectNames: Map<number, string>;
   projectDirectory?: CollectionProjectDirectory;
 };
 
-function groupDeployedChecklists(checklists: Checklist[]) {
-  const groups = new Map<number, Checklist[]>();
-  for (const checklist of checklists) {
-    if (checklist.collection.provider !== "odk" || checklist.collection.status !== "deployed")
-      continue;
-    const projectId = checklist.collection.project_id;
-    if (projectId === null) continue;
-    groups.set(projectId, [...(groups.get(projectId) ?? []), checklist]);
-  }
-  return [...groups.entries()].sort(([left], [right]) => left - right);
-}
-
 export function CollectAccessSection({
   employee,
   checklists,
+  checklistsLoading,
   projectNames,
   projectDirectory,
 }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const accessibleChecklistIds = useMemo(
+    () => new Set(checklists.map((checklist) => checklist.id)),
+    [checklists],
+  );
+  const savedVisibleAllowedIds = useMemo(
+    () => employee.allowed_checklists.filter((id) => accessibleChecklistIds.has(id)),
+    [accessibleChecklistIds, employee.allowed_checklists],
+  );
   const [selected, setSelected] = useState<number[]>([]);
   const [newCredentials, setNewCredentials] = useState<NewCollectorCredential[]>([]);
   const [added, setAdded] = useState<GrantSummary[]>([]);
   const [unchanged, setUnchanged] = useState<GrantSummary[]>([]);
+  const [restrictChecklistAccess, setRestrictChecklistAccess] = useState(
+    employee.restrict_checklist_access,
+  );
+  const [allowedChecklists, setAllowedChecklists] = useState(savedVisibleAllowedIds);
+
+  useEffect(() => {
+    setRestrictChecklistAccess(employee.restrict_checklist_access);
+    setAllowedChecklists(savedVisibleAllowedIds);
+  }, [employee.restrict_checklist_access, savedVisibleAllowedIds]);
 
   const grants = useApiQuery<CollectorCredential[]>(
     ["collector-access", employee.id],
     `/employees/${employee.id}/collection-access/`,
   );
-
-  const provision = useMutation({
-    mutationFn: async () =>
-      (
-        await api.post<ProvisionResult>(
-          `/employees/${employee.id}/collection-access/`,
-          { checklist_ids: selected },
-        )
-      ).data,
-    onSuccess: (data) => {
-      notify.success(t("Collection access issued."));
-      setNewCredentials(data.credentials);
-      setAdded(data.added);
-      setUnchanged(data.unchanged);
-      setSelected([]);
-      client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
-    },
-    onError: (error) =>
-      notify.error(t("Could not complete the action."), {
-        description: errorMessage(error),
-      }),
-  });
 
   const revoke = useMutation({
     mutationFn: (grantId: number) =>
@@ -98,19 +83,114 @@ export function CollectAccessSection({
       }),
   });
 
-  const grouped = useMemo(() => groupDeployedChecklists(checklists), [checklists]);
-  const error = grants.error ?? provision.error ?? revoke.error;
+  const scopeChanged =
+    restrictChecklistAccess !== employee.restrict_checklist_access ||
+    JSON.stringify([...allowedChecklists].sort((a, b) => a - b)) !==
+      JSON.stringify([...savedVisibleAllowedIds].sort((a, b) => a - b));
+  const unchangedOutOfScopeCount = employee.restrict_checklist_access
+    ? employee.allowed_checklists.filter((id) => !accessibleChecklistIds.has(id)).length
+    : 0;
+  const hasActiveGrants = (grants.data ?? []).length > 0;
+  const scopeSaveBlocked =
+    scopeChanged && (hasActiveGrants || grants.isPending || Boolean(grants.error));
+  const grantableIds = useMemo(
+    () =>
+      new Set(
+        checklists
+          .filter(
+            (checklist) =>
+              checklist.collection.provider === "odk" &&
+              checklist.collection.status === "deployed" &&
+              (!restrictChecklistAccess || allowedChecklists.includes(checklist.id)),
+          )
+          .map((checklist) => checklist.id),
+      ),
+    [allowedChecklists, checklists, restrictChecklistAccess],
+  );
+  const selectedInScope = selected.filter((id) => grantableIds.has(id));
+  const grantByChecklist = useMemo(() => {
+    const active = new Map<number, GrantSummary>();
+    for (const credential of grants.data ?? []) {
+      for (const grant of credential.checklists) active.set(grant.checklist_id, grant);
+    }
+    return active;
+  }, [grants.data]);
+  const error = grants.error ?? revoke.error;
+
+  const applyAccess = useMutation({
+    mutationFn: async () => {
+      let scopeUpdated = false;
+      if (scopeChanged) {
+        await api.patch(`/employees/${employee.id}/`, {
+          restrict_checklist_access: restrictChecklistAccess,
+          checklist_ids: allowedChecklists,
+        });
+        scopeUpdated = true;
+      }
+
+      let provisionResult: ProvisionResult | null = null;
+      if (selectedInScope.length > 0) {
+        try {
+          provisionResult = (
+            await api.post<ProvisionResult>(`/employees/${employee.id}/collection-access/`, {
+              checklist_ids: selectedInScope,
+            })
+          ).data;
+        } catch (requestError) {
+          if (scopeUpdated) {
+            throw new Error(
+              t("Checklist scope was saved, but ODK access could not be issued: {{error}}", {
+                error: errorMessage(requestError),
+              }),
+            );
+          }
+          throw requestError;
+        }
+      }
+      return { scopeUpdated, provisionResult };
+    },
+    onSuccess: ({ scopeUpdated, provisionResult }) => {
+      notify.success(t("Access changes applied."));
+      if (scopeUpdated) {
+        client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
+        client.invalidateQueries({ queryKey: ["employees"] });
+      }
+      if (provisionResult) {
+        setNewCredentials(provisionResult.credentials);
+        setAdded(provisionResult.added);
+        setUnchanged(provisionResult.unchanged);
+        client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
+      }
+      setSelected([]);
+    },
+    onError: (requestError) => {
+      client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
+      client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
+      notify.error(t("Could not complete the action."), {
+        description:
+          requestError instanceof Error ? requestError.message : errorMessage(requestError),
+      });
+    },
+  });
 
   const projectName = (projectId: number) =>
     projectNames.get(projectId) ?? t("ODK project {{id}}", { id: projectId });
 
   const toggle = (id: number) =>
-    setSelected((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    setSelected((current) => {
+      const currentInScope = current.filter((item) => grantableIds.has(item));
+      return currentInScope.includes(id)
+        ? currentInScope.filter((item) => item !== id)
+        : [...currentInScope, id];
+    });
+
+  const toggleAllowed = (id: number) =>
+    setAllowedChecklists((current) =>
+      current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
     );
 
   return (
-    <PageSection title={t("ODK Collect access")}>
+    <PageSection title={t("Checklist and ODK access")}>
       <div className="space-y-6">
         {projectDirectory && !projectDirectory.available ? (
           <p className="text-muted-foreground text-sm">
@@ -118,12 +198,12 @@ export function CollectAccessSection({
           </p>
         ) : null}
 
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <section className="space-y-3 rounded-xl border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold">{t("Active credentials")}</h3>
+              <h3 className="text-sm font-semibold">{t("Access by checklist")}</h3>
               <p className="text-muted-foreground text-xs">
-                {t("Revoke a credential before deactivating the employee or narrowing access.")}
+                {t("Change both access columns, then apply the changes once.")}
               </p>
             </div>
             <Button
@@ -137,100 +217,153 @@ export function CollectAccessSection({
             </Button>
           </div>
 
+          <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+            <div>
+              <p className="text-sm font-medium">{t("Restrict checklist access")}</p>
+              <p className="text-muted-foreground text-xs">
+                {t("When disabled, all checklists allowed by the employee's role are visible.")}
+              </p>
+            </div>
+            <Switch
+              checked={restrictChecklistAccess}
+              onCheckedChange={setRestrictChecklistAccess}
+              aria-label={t("Restrict checklist access")}
+            />
+          </div>
+          {unchangedOutOfScopeCount > 0 ? (
+            <p className="text-muted-foreground text-xs">
+              {t("Existing checklist assignments outside your access are kept unchanged.")}
+            </p>
+          ) : null}
+
           {grants.isPending ? (
             <AppLoader label={t("Loading…")} className="py-6" />
           ) : grants.error ? (
-            <AppErrorState
-              message={errorMessage(grants.error)}
-              onRetry={() => grants.refetch()}
-            />
-          ) : (grants.data ?? []).length === 0 ? (
-            <p className="text-muted-foreground text-sm">{t("No active Collect credentials.")}</p>
+            <AppErrorState message={errorMessage(grants.error)} onRetry={() => grants.refetch()} />
           ) : (
-            <div className="grid gap-3 lg:grid-cols-2">
-              {(grants.data ?? []).map((credential) => (
-                <article
-                  key={`${credential.project_id}-${credential.remote_id}`}
-                  className="bg-card space-y-3 rounded-xl border p-4"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h4 className="font-semibold break-words">
-                        {projectName(credential.project_id)}
-                      </h4>
-                    </div>
-                    <Badge variant="secondary">
-                      {t("{{count}} forms", { count: credential.checklists.length })}
-                    </Badge>
-                  </div>
-                  <div className="space-y-2">
-                    {credential.checklists.map((item) => (
-                      <div
-                        key={item.grant_id}
-                        className="flex items-center justify-between gap-3 border-t py-2 text-sm"
-                      >
-                        <span className="min-w-0 break-words">{item.checklist_name}</span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={revoke.isPending}
-                          onClick={() => revoke.mutate(item.grant_id)}
-                        >
-                          {t("Remove")}
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                </article>
-              ))}
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full min-w-[42rem] text-sm">
+                <thead className="bg-muted/50 text-start">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 text-start font-medium">
+                      {t("Checklist")}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start font-medium">
+                      {t("Mandi access")}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-start font-medium">
+                      {t("ODK Collect access")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {checklists.map((checklist) => {
+                    const grant = grantByChecklist.get(checklist.id);
+                    const isOdkDeployed =
+                      checklist.collection.provider === "odk" &&
+                      checklist.collection.status === "deployed";
+                    const inMandiScope =
+                      !restrictChecklistAccess || allowedChecklists.includes(checklist.id);
+
+                    return (
+                      <tr key={checklist.id}>
+                        <th scope="row" className="px-4 py-3 text-start font-medium">
+                          <span className="block">{checklist.name}</span>
+                          <code className="text-muted-foreground text-xs">{checklist.code}</code>
+                        </th>
+                        <td className="px-4 py-3">
+                          {restrictChecklistAccess ? (
+                            <label className="inline-flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={allowedChecklists.includes(checklist.id)}
+                                onChange={() => toggleAllowed(checklist.id)}
+                              />
+                              <span>{t("Allowed in Mandi")}</span>
+                            </label>
+                          ) : (
+                            <span className="text-muted-foreground">{t("All checklists")}</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {grant ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={revoke.isPending}
+                              onClick={() => revoke.mutate(grant.grant_id)}
+                            >
+                              {t("Revoke")}
+                            </Button>
+                          ) : isOdkDeployed && inMandiScope ? (
+                            <label className="inline-flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={selectedInScope.includes(checklist.id)}
+                                disabled={!employee.is_active}
+                                onChange={() => toggle(checklist.id)}
+                              />
+                              <span>{t("Grant access")}</span>
+                            </label>
+                          ) : isOdkDeployed ? (
+                            <span className="text-muted-foreground">
+                              {t("Outside Mandi scope")}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              {t("Not deployed to ODK")}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {checklists.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="text-muted-foreground px-4 py-6 text-center">
+                        {t("No checklists available.")}
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
             </div>
           )}
-        </section>
 
-        <section className="space-y-3">
-          <div>
-            <h3 className="text-sm font-semibold">{t("Add checklists")}</h3>
+          {scopeSaveBlocked && hasActiveGrants ? (
+            <p role="status" className="text-destructive text-sm">
+              {t("Remove all active ODK Collect grants before saving a checklist scope change.")}
+            </p>
+          ) : null}
+          {scopeChanged && (grants.isPending || grants.error) ? (
+            <p role="status" className="text-muted-foreground text-sm">
+              {t("Load active ODK access before changing checklist scope.")}
+            </p>
+          ) : null}
+          {applyAccess.error ? (
+            <p role="alert" className="error-box">
+              {applyAccess.error instanceof Error
+                ? applyAccess.error.message
+                : errorMessage(applyAccess.error)}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <Button
+              disabled={
+                (!scopeChanged && selectedInScope.length === 0) ||
+                (selectedInScope.length > 0 && !employee.is_active) ||
+                applyAccess.isPending ||
+                scopeSaveBlocked ||
+                checklistsLoading ||
+                grants.isPending ||
+                Boolean(grants.error)
+              }
+              onClick={() => applyAccess.mutate()}
+            >
+              <KeyRound />
+              {applyAccess.isPending ? t("Applying…") : t("Apply access changes")}
+            </Button>
           </div>
-
-          {grouped.length === 0 ? (
-            <p className="text-muted-foreground text-sm">{t("No deployed checklists.")}</p>
-          ) : (
-            <div className="space-y-4">
-              {grouped.map(([projectId, items]) => (
-                <div key={projectId}>
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-medium">{projectName(projectId)}</p>
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {items.map((checklist) => (
-                      <label
-                        key={checklist.id}
-                        className="flex items-start gap-3 rounded-lg border p-3 text-sm"
-                      >
-                        <input
-                          type="checkbox"
-                          className="mt-1"
-                          checked={selected.includes(checklist.id)}
-                          onChange={() => toggle(checklist.id)}
-                        />
-                        <span>
-                          <span className="block font-medium">{checklist.name}</span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <Button
-            disabled={selected.length === 0 || provision.isPending || !employee.is_active}
-            onClick={() => provision.mutate()}
-          >
-            <KeyRound />
-            {provision.isPending ? t("Creating…") : t("Create or update Collect access")}
-          </Button>
           {!employee.is_active ? (
             <p className="text-muted-foreground text-xs">
               {t("Activate the employee before creating collection access.")}

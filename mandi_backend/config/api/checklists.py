@@ -33,6 +33,10 @@ class ChecklistDetail(APIView):
         checklist = inspections.save_checklist(request.user, data, pk)
         return Response(ChecklistSerializer(checklist).data)
 
+    def delete(self, request, pk):
+        inspections.delete_test_checklist(request.user, pk)
+        return Response(status=204)
+
 
 class ChecklistVersions(APIView):
     def get(self, request, pk):

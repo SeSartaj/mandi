@@ -315,6 +315,14 @@ provided, it uses the filename without its extension. A missing code remains an
 editable required field. Manual edits and existing checklist details are
 preserved when a file is selected or replaced.
 
+The checklist code is also the ODK `form_id`. On first deployment, Central
+updates the form with that ID if it already exists in the selected project, or
+creates it if the ID is new. Redeploying a checklist keeps its stored form ID.
+The code is locked after a deployment attempt; create another checklist with a
+different code to create another ODK form. ODK form IDs must be at most 64
+characters, start with a letter or underscore, and contain only letters,
+numbers, dots, underscores, or hyphens.
+
 Checklists are no longer tied to an establishment type and no longer store a
 business version. Deployment links the project's `establishments` Entity List so
 forms can select from all establishments; forms that ask for an establishment

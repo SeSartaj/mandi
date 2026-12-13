@@ -1,4 +1,4 @@
-import { CreateButton, CancelButton } from "@/components/public/ActionButton";
+import { CreateButton, CancelButton, DeleteButton } from "@/components/public/ActionButton";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ClipboardCheck,
@@ -15,6 +15,7 @@ import { Link } from "react-router";
 import { Can } from "@/components/Can";
 import ListPage, { ListRowActions, ListSearch } from "@/components/public/ListPage";
 import { AppDialog } from "@/components/public/AppDialog";
+import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/custom/Select";
 import { SystemDateTime } from "@/components/public/SystemDateTime";
 import { DeploymentBadge } from "./DeploymentBadge";
@@ -38,6 +39,7 @@ export default function ChecklistsPage() {
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [deploying, setDeploying] = useState<Checklist | null>(null);
+  const [deletingChecklist, setDeletingChecklist] = useState<Checklist | null>(null);
   const [editing, setEditing] = useState<Checklist | null>(null);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [deployProject, setDeployProject] = useState<number | "">("");
@@ -87,6 +89,21 @@ export default function ChecklistsPage() {
         description: errorMessage(error),
       }),
   });
+  const deleteChecklist = useMutation({
+    mutationFn: (checklist: Checklist) => api.delete(`/checklists/${checklist.id}/`),
+    onSuccess: (_response, checklist) => {
+      notify.success(t("Test checklist and submissions deleted."));
+      setDeletingChecklist(null);
+      client.invalidateQueries({ queryKey: ["checklists"] });
+      client.removeQueries({ queryKey: ["checklist", String(checklist.id)] });
+      client.removeQueries({ queryKey: ["checklist-submissions", String(checklist.id)] });
+      client.removeQueries({ queryKey: ["checklist-versions", String(checklist.id)] });
+    },
+    onError: (error) =>
+      notify.error(t("Could not complete the action."), {
+        description: errorMessage(error),
+      }),
+  });
   const downloadCsv = useMutation({
     mutationFn: async () => {
       const response = await api.get("/integrations/establishments.csv", {
@@ -124,7 +141,7 @@ export default function ChecklistsPage() {
       )
     : rows;
   const deployingId = deploy.isPending && deploy.variables ? deploy.variables.checklist.id : null;
-  const mutationError = deploy.error ?? downloadCsv.error ?? downloadXls.error;
+  const mutationError = deploy.error ?? deleteChecklist.error ?? downloadCsv.error ?? downloadXls.error;
 
   return (
     <div className="space-y-6">
@@ -206,9 +223,12 @@ export default function ChecklistsPage() {
           <TableRow key={checklist.id}>
             <TableCell className="text-muted-foreground tabular-nums">{index + 1}</TableCell>
             <TableCell className="font-medium">
-              <Link className="entity-link" to={`/checklists/${checklist.id}`}>
-                {checklist.name}
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link className="entity-link" to={`/checklists/${checklist.id}`}>
+                  {checklist.name}
+                </Link>
+                {checklist.is_test && <Badge variant="outline">{t("Test")}</Badge>}
+              </div>
             </TableCell>
             <TableCell>{checklist.code}</TableCell>
             <TableCell>
@@ -285,6 +305,19 @@ export default function ChecklistsPage() {
                     {deployingId === checklist.id ? t("Deploying…") : t("Deploy")}
                   </DropdownMenuItem>
                 </Can>
+                {checklist.is_test && (
+                  <Can permission="inspections.delete_test_checklist">
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onSelect={() => {
+                        deleteChecklist.reset();
+                        setDeletingChecklist(checklist);
+                      }}
+                    >
+                      {t("Delete test checklist")}
+                    </DropdownMenuItem>
+                  </Can>
+                )}
               </ListRowActions>
             </TableCell>
           </TableRow>
@@ -365,6 +398,38 @@ export default function ChecklistsPage() {
             ) : null}
           </div>
         )}
+      </AppDialog>
+
+      <AppDialog
+        open={Boolean(deletingChecklist)}
+        onOpenChange={(value) => {
+          if (!value && !deleteChecklist.isPending) setDeletingChecklist(null);
+        }}
+        title={t("Delete test checklist?")}
+        description={t(
+          "This permanently deletes the checklist and its submissions from Mandi. The ODK form and submissions move to Trash and are permanently purged after 30 days.",
+        )}
+        showCloseButton={!deleteChecklist.isPending}
+        footer={
+          <>
+            <CancelButton
+              variant="secondary"
+              disabled={deleteChecklist.isPending}
+              onClick={() => setDeletingChecklist(null)}
+            />
+            <DeleteButton
+              disabled={deleteChecklist.isPending}
+              loading={deleteChecklist.isPending}
+              loadingLabel={t("Deleting…")}
+              label={t("Delete checklist and submissions")}
+              onClick={() => {
+                if (deletingChecklist) deleteChecklist.mutate(deletingChecklist);
+              }}
+            />
+          </>
+        }
+      >
+        <p className="font-medium">{deletingChecklist?.name}</p>
       </AppDialog>
 
       <AppDialog

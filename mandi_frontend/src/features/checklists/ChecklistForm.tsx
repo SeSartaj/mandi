@@ -21,6 +21,7 @@ type ChecklistValues = {
   xlsform: File | null;
   require_location: boolean;
   require_photo: boolean;
+  is_test: boolean;
   minimum_duration: number;
 };
 
@@ -40,6 +41,7 @@ export default function ChecklistForm({
       xlsform: null,
       require_location: existing?.require_location ?? false,
       require_photo: existing?.require_photo ?? false,
+      is_test: existing?.is_test ?? false,
       minimum_duration: existing?.minimum_duration ?? 0,
     },
   });
@@ -83,10 +85,15 @@ export default function ChecklistForm({
   const mutation = useMutation({
     mutationFn: async (values: ChecklistValues) => {
       const body = new FormData();
-      body.append("code", values.code);
+      if (!existing || existing.collection.status === "not_deployed") {
+        body.append("code", values.code);
+      }
       body.append("name", values.name);
       body.append("require_location", String(values.require_location));
       body.append("require_photo", String(values.require_photo));
+      if (!existing || existing.collection.status === "not_deployed") {
+        body.append("is_test", String(values.is_test));
+      }
       body.append("minimum_duration", String(values.minimum_duration));
       if (values.xlsform) body.append("xlsform", values.xlsform);
       return (
@@ -139,6 +146,19 @@ export default function ChecklistForm({
         description={reading ? t("Reading XLSForm settings...") : undefined}
         error={metadataError}
       />
+      <div className="space-y-1 rounded-xl border p-4">
+        <label className="block">
+          <input
+            type="checkbox"
+            {...form.register("is_test")}
+            disabled={Boolean(existing && existing.collection.status !== "not_deployed")}
+          />{" "}
+          {t("Test checklist")}
+        </label>
+        <p className="text-muted-foreground text-sm">
+          {t("Test checklists can be deleted by users with the delete test checklist permission.")}
+        </p>
+      </div>
       <fieldset className="space-y-3" disabled={reading || mutation.isPending}>
         <legend>{t("Evidence requirements")}</legend>
         <label className="block"><input type="checkbox" {...form.register("require_location")} /> {t("Require location evidence for approval")}</label>
@@ -156,8 +176,14 @@ export default function ChecklistForm({
             name="code"
             label={t("Checklist code")}
             rules={{ required: t("Required") }}
+            disabled={Boolean(existing && existing.collection.status !== "not_deployed")}
           />
         </div>
+        <p className="text-muted-foreground text-sm">
+          {t(
+            "This code is the ODK form ID. Reuse an existing ID to update that form, or enter a new ID to create a new form.",
+          )}
+        </p>
       </fieldset>
 
       {existing?.xlsform ? (

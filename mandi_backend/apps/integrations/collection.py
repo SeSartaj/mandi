@@ -51,7 +51,10 @@ def deploy(actor, pk, project_id=None, force=False):
     if not checklist.xlsform:
         raise ValidationError("Upload an XLSForm before deploying.")
     project = str(project_id or settings.COLLECTION_PROJECT_ID)
-    form_id = f"mandi_checklist_{checklist.pk}"
+    # ODK uses form_id as the stable identity: an existing ID updates that form,
+    # while a new ID creates a separate form. Checklist code is validated for
+    # ODK's form ID format in the Checklist model.
+    form_id = checklist.code
     deployment = FormDeployment.objects.filter(
         checklist=checklist, provider=settings.COLLECTION_PROVIDER
     ).first()
@@ -67,7 +70,7 @@ def deploy(actor, pk, project_id=None, force=False):
     elif deployment.project_id != project or deployment.form_id != form_id:
         if deployment.submissions.exists() or CollectorGrant.objects.filter(deployment=deployment, active=True).exists():
             raise ValidationError("Create a new checklist to change the project of a form with submissions or active collectors.")
-        # Move to another project and/or adopt the collision-free form id.
+        # Move this form to another project while preserving its remote identity.
         deployment.project_id = project
         deployment.form_id = form_id
         deployment.status = "not_deployed"
@@ -132,12 +135,21 @@ def deploy(actor, pk, project_id=None, force=False):
         dataset = None
         if has_establishment:
             dataset = ensure_dataset(project)
-            # A form that links an incomplete list would give wrong choices.
-            entity_counts = sync_entities(project, dataset)
-            if entity_counts["failed"]:
-                raise CollectionError(
-                    "Could not sync all establishments to the Entity List."
-                )
+            entity_list_ready = FormDeployment.objects.filter(
+                provider=settings.COLLECTION_PROVIDER,
+                project_id=project,
+                status="deployed",
+                entity_list=dataset,
+            ).exists()
+            if not entity_list_ready:
+                # The first form in a project needs its initial entity list.
+                # Subsequent deployments reuse that list; the entity worker
+                # reconciles changes without blocking form publication.
+                entity_counts = sync_entities(project, dataset)
+                if entity_counts["failed"]:
+                    raise CollectionError(
+                        "Could not sync all establishments to the Entity List."
+                    )
         output = io.BytesIO()
         workbook.save(output)
         workbook.close()

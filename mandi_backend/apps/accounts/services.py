@@ -277,6 +277,16 @@ def update_employee(actor, pk, data):
     ):
         raise ValidationError("Ask another administrator to change your own access.")
     if (
+        actor.restrict_checklist_access
+        and not actor.is_superuser
+        and data.get("restrict_checklist_access") is False
+    ):
+        raise ValidationError(
+            {
+                "restrict_checklist_access": "You cannot grant checklist access beyond your own."
+            }
+        )
+    if (
         any(
             key in data
             for key in ("is_active", "checklist_ids", "restrict_checklist_access")
@@ -374,16 +384,41 @@ def update_employee(actor, pk, data):
         validate_group_assignment(actor, groups)
         user.groups.set(groups)
     if "checklist_ids" in data:
-        checklists = list(
-            scope_checklists(
-                actor, Checklist.objects.filter(pk__in=data["checklist_ids"])
-            )
+        requested_ids = set(data["checklist_ids"])
+        known_ids = set(
+            Checklist.objects.filter(pk__in=requested_ids).values_list("pk", flat=True)
         )
-        if len(checklists) != len(set(data["checklist_ids"])):
+        if known_ids != requested_ids:
             raise ValidationError(
                 {"checklist_ids": "Select accessible, known checklists."}
             )
-        user.allowed_checklists.set(checklists)
+
+        if actor.restrict_checklist_access and not actor.is_superuser:
+            actor_visible_ids = set(
+                scope_checklists(actor, Checklist.objects.filter(pk__in=requested_ids))
+                .values_list("pk", flat=True)
+            )
+            existing_ids = set(user.allowed_checklists.values_list("pk", flat=True))
+            existing_visible_ids = set(
+                scope_checklists(actor, Checklist.objects.filter(pk__in=existing_ids))
+                .values_list("pk", flat=True)
+            )
+            # Keep pre-existing out-of-scope grants unchanged. A restricted
+            # manager can edit the checklists they can access without sending
+            # or accidentally dropping the employee's other assignments.
+            preserved_ids = (
+                existing_ids - existing_visible_ids
+                if user.restrict_checklist_access
+                else set()
+            )
+            unauthorized_ids = requested_ids - actor_visible_ids - preserved_ids
+            if unauthorized_ids:
+                raise ValidationError(
+                    {"checklist_ids": "You can only assign checklists within your own access."}
+                )
+            requested_ids = (requested_ids & actor_visible_ids) | preserved_ids
+
+        user.allowed_checklists.set(requested_ids)
     user.save()
     if "password" in data or not user.is_active:
         from .models import ApiSession

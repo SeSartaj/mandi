@@ -239,6 +239,7 @@ export type OdkProject = {
 export type Checklist = {
   require_location: boolean;
   require_photo: boolean;
+  is_test: boolean;
   minimum_duration: number;
   id: number;
   code: string;

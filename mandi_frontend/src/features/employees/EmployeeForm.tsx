@@ -11,6 +11,7 @@ import { DialogClose } from "@/components/ui/dialog";
 import CustomForm from "@/components/ui/custom/CustomForm";
 import FormInput, { EmailInput, PasswordInput } from "@/components/ui/custom/CustomInput";
 import { Select } from "@/components/ui/custom/Select";
+import { PermissionGroupsHelp } from "@/features/employees/PermissionGroupsHelp";
 import { Switch } from "@/components/ui/switch";
 import { projectNameMap } from "@/features/employees/projects";
 import { useApiQuery } from "@/features/shared/api";
@@ -115,7 +116,7 @@ export default function EmployeeForm({ onClose }: { onClose: () => void }) {
       }),
     onSuccess: () => {
       notify.success(t("{{entity}} created.", { entity: t("Employee") }));
-      client.invalidateQueries();
+      client.invalidateQueries({ queryKey: ["employees"] });
       onClose();
     },
     onError: (error) =>
@@ -150,16 +151,22 @@ export default function EmployeeForm({ onClose }: { onClose: () => void }) {
         <AppErrorState message={errorMessage(groups.error)} onRetry={() => groups.refetch()} />
       )}
       <Can permissions={["auth.view_group", "accounts.change_user"]} operator="and">
-        <Select
-          form={form}
-          name="group_ids"
-          label={t("Permission groups")}
-          options={(groups.data || []).map((group) => ({
-            value: String(group.id),
-            label: t(group.name),
-          }))}
-          mode="multiple"
-        />
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-1">
+            <span className="text-sm leading-none font-medium">{t("Permission groups")}</span>
+            <PermissionGroupsHelp />
+          </div>
+          <Select
+            form={form}
+            name="group_ids"
+            ariaLabel={t("Permission groups")}
+            options={(groups.data || []).map((group) => ({
+              value: String(group.id),
+              label: t(group.name),
+            }))}
+            mode="multiple"
+          />
+        </div>
       </Can>
 
       <section className="space-y-4 rounded-xl border p-4">

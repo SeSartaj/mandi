@@ -130,16 +130,18 @@ retain `province_external_id` and `district_external_id` separately from display
 names. Imports translate them through source-scoped `ProvinceMapping` and
 `DistrictMapping` rows. Never put an external ID directly into a Mandi foreign key.
 
-New location references enter a review queue. In Django admin, open
-**Integrations → Province mappings**, filter **Review status → Needs review**, and
-select the correct Mandi province. Then review **District mappings** and select a
-district within the reviewed province. Exact English/local name matches appear
-as suggestions; selecting a target is an explicit approval. Source IDs/names
-are read-only. Mapping edits record the administrator and timestamps. Grant the
-corresponding integrations view/change permissions to delegated reviewers.
+New location references are matched automatically when a source province name
+exactly matches one active Afghan province's English or local name after Unicode
+normalization, case folding, and whitespace collapsing. Ambiguous or unmatched
+names enter a review queue. In Django admin, open **Integrations → Province
+mappings**, filter **Review status → Needs review**, and select the correct Mandi
+province. Then review **District mappings** and select a district within the
+reviewed province. Source IDs/names are read-only. Manual mapping edits record the
+administrator and timestamps. Grant the corresponding integrations
+view/change permissions to delegated reviewers.
 
-Imports retain source text and external IDs while locations need review. A new
-establishment has empty catalog locations until review; an existing establishment
+Imports retain source text and external IDs. Unmatched locations remain unresolved:
+a new establishment has empty catalog locations, while an existing establishment
 keeps its previous province/district pair. Source-link details contain
 `location_review` with the pending mapping row IDs. The establishment profile and
 system mappings show a notice, and External systems shows pending mapping counts.

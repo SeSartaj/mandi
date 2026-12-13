@@ -331,6 +331,14 @@ class OdkProvider:
             )
         request("POST", base + "/draft/publish")
 
+    def delete_form(self, deployment):
+        """Move the deployed form and its submissions to Central's Trash."""
+        try:
+            request("DELETE", form_path(deployment.project_id, deployment.form_id))
+        except CollectionError as exc:
+            if not self._missing(exc):
+                raise
+
     def submissions(self, deployment):
         path = (
             form_path(deployment.project_id, deployment.form_id)

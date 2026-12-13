@@ -26,6 +26,28 @@ def mapping_key(remote_id, name, parent_key=""):
     return "name:" + hashlib.sha256(f"{parent_key}\0{normalized}".encode()).hexdigest()
 
 
+def _normalized_location_name(value):
+    normalized = unicodedata.normalize("NFKC", _text(value)).casefold()
+    return " ".join(normalized.split())
+
+
+def _matching_provinces(name):
+    """Return active Afghan provinces whose English or local name matches exactly."""
+    normalized = _normalized_location_name(name)
+    if not normalized:
+        return Province.objects.none()
+    matches = []
+    for province in Province.objects.filter(
+        country__code="AF", country__is_active=True, is_active=True,
+    ).only("pk", "name", "name_local"):
+        if normalized in {
+            _normalized_location_name(province.name),
+            _normalized_location_name(province.name_local),
+        }:
+            matches.append(province.pk)
+    return Province.objects.filter(pk__in=matches)
+
+
 def _observe(model, source, remote_id, name, parent=None):
     key = mapping_key(remote_id, name, parent.external_key if parent else "")
     if not key:
@@ -43,6 +65,12 @@ def _observe(model, source, remote_id, name, parent=None):
     if name and mapping.external_name != _text(name):
         mapping.external_name = _text(name)
         mapping.save(update_fields=["external_name", "updated_at"])
+    if model is ProvinceMapping and mapping.province_id is None:
+        candidates = list(_matching_provinces(mapping.external_name))
+        if len(candidates) == 1:
+            mapping.province = candidates[0]
+            mapping.full_clean()
+            mapping.save(update_fields=["province", "updated_at"])
     return mapping
 
 
@@ -52,7 +80,7 @@ def suggestions(mapping):
     if not mapping.external_name:
         return Province.objects.none() if isinstance(mapping, ProvinceMapping) else District.objects.none()
     if isinstance(mapping, ProvinceMapping):
-        return Province.objects.filter(names, country__code="AF", is_active=True)
+        return _matching_provinces(mapping.external_name)
     parent = mapping.external_province
     if not parent or not parent.province_id:
         return District.objects.none()

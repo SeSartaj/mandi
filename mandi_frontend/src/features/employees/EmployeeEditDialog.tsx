@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Form } from "@/components/ui/form";
 import { PasswordInput } from "@/components/ui/custom/CustomInput";
@@ -12,41 +12,19 @@ import { FieldSupport } from "@/components/ui/field-support";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { PermissionGroupsHelp } from "@/features/employees/PermissionGroupsHelp";
 import { api, errorMessage } from "@/lib/api";
 import { notify } from "@/lib/notify";
-import type { Checklist, EmployeeDetail } from "@/lib/api";
+import type { EmployeeDetail } from "@/lib/api";
 
 type PermissionGroup = { id: number; name: string };
 
 type Props = {
   employee: EmployeeDetail;
-  checklists: Checklist[];
-  projectNames: Map<number, string>;
   onClose: () => void;
 };
 
-function groupChecklists(
-  checklists: Checklist[],
-  projectNames: Map<number, string>,
-  projectFallback: string,
-  undeployedLabel: string,
-) {
-  const groups = new Map<string, { key: string; name: string; items: Checklist[] }>();
-  for (const checklist of checklists) {
-    const projectId = checklist.collection.project_id;
-    const key = projectId === null ? "undeployed" : String(projectId);
-    const name =
-      projectId === null
-        ? undeployedLabel
-        : (projectNames.get(projectId) ?? `${projectFallback} ${projectId}`);
-    const group = groups.get(key) ?? { key, name, items: [] };
-    group.items.push(checklist);
-    groups.set(key, group);
-  }
-  return [...groups.values()].sort((left, right) => left.name.localeCompare(right.name));
-}
-
-export function EmployeeEditDialog({ employee, checklists, projectNames, onClose }: Props) {
+export function EmployeeEditDialog({ employee, onClose }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [name, setName] = useState(employee.display_name);
@@ -55,8 +33,6 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
   const passwordForm = useForm({ defaultValues: { password: "" } });
   const [active, setActive] = useState(employee.is_active);
   const [groups, setGroups] = useState(employee.groups);
-  const [restricted, setRestricted] = useState(employee.restrict_checklist_access);
-  const [allowed, setAllowed] = useState(employee.allowed_checklists);
   const [provinceRestricted, setProvinceRestricted] = useState(employee.restrict_province_access);
   const [typeRestricted, setTypeRestricted] = useState(employee.restrict_establishment_type_access);
   const [provinces, setProvinces] = useState(employee.allowed_provinces);
@@ -78,11 +54,6 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
     queryFn: async () => (await api.get<PermissionGroup[]>("/permission-groups/")).data,
   });
 
-  const checklistGroups = useMemo(
-    () => groupChecklists(checklists, projectNames, t("ODK project"), t("Not deployed")),
-    [checklists, projectNames, t],
-  );
-
   const save = useMutation({
     mutationFn: async (revokeAccess: boolean) => {
       const values: Record<string, unknown> = { display_name: name, position };
@@ -91,10 +62,6 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
       if (password) values.password = password;
       if (active !== employee.is_active) values.is_active = active;
       if (JSON.stringify(groups) !== JSON.stringify(employee.groups)) values.group_ids = groups;
-      if (restricted !== employee.restrict_checklist_access)
-        values.restrict_checklist_access = restricted;
-      if (JSON.stringify(allowed) !== JSON.stringify(employee.allowed_checklists))
-        values.checklist_ids = allowed;
       if (provinceRestricted !== employee.restrict_province_access)
         values.restrict_province_access = provinceRestricted;
       if (typeRestricted !== employee.restrict_establishment_type_access)
@@ -119,8 +86,8 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
       }),
   });
 
-  const toggle = (list: number[], id: number) =>
-    list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+  const toggle = <T,>(list: T[], value: T) =>
+    list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 
   const scopeChanged =
     provinceRestricted !== employee.restrict_province_access ||
@@ -137,7 +104,7 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
         if (!value) onClose();
       }}
       title={t("Edit employee")}
-      description={t("Update profile, permissions, and checklist access.")}
+      description={t("Update employee profile, permission groups, and establishment access.")}
       size="lg"
       contentClassName="max-h-[90vh] overflow-y-auto"
     >
@@ -186,7 +153,10 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
 
         <section className="space-y-3">
           <div>
-            <h3 className="text-sm font-semibold">{t("Permission groups")}</h3>
+            <h3 className="inline-flex items-center gap-1 text-sm font-semibold">
+              {t("Permission groups")}
+              <PermissionGroupsHelp />
+            </h3>
             <p className="text-muted-foreground text-xs">
               {t("Groups grant the backend permissions used by every screen and API action.")}
             </p>
@@ -218,60 +188,6 @@ export function EmployeeEditDialog({ employee, checklists, projectNames, onClose
                 </label>
               ))}
             </div>
-          )}
-        </section>
-
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
-            <div>
-              <p className="text-sm font-medium">{t("Restrict checklist access")}</p>
-              <p className="text-muted-foreground text-xs">
-                {t("When enabled, only the selected checklists and their submissions are visible.")}
-              </p>
-            </div>
-            <Switch
-              checked={restricted}
-              onCheckedChange={setRestricted}
-              aria-label={t("Restrict checklist access")}
-            />
-          </div>
-          {restricted ? (
-            checklistGroups.length === 0 ? (
-              <p className="text-muted-foreground text-sm">{t("No deployed checklists.")}</p>
-            ) : (
-              <div className="space-y-4">
-                {checklistGroups.map((group) => (
-                  <div key={group.key} className="space-y-2">
-                    <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                      {group.name}
-                    </p>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {group.items.map((checklist) => (
-                        <label
-                          key={checklist.id}
-                          className="flex items-start gap-3 rounded-lg border p-3 text-sm"
-                        >
-                          <input
-                            type="checkbox"
-                            className="mt-1"
-                            checked={allowed.includes(checklist.id)}
-                            onChange={() => setAllowed(toggle(allowed, checklist.id))}
-                          />
-                          <span>
-                            <span className="block font-medium">{checklist.name}</span>
-                            <code className="text-muted-foreground text-xs">{checklist.code}</code>
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              {t("This employee can access all checklists allowed by their role.")}
-            </p>
           )}
         </section>
 

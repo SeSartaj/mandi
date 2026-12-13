@@ -5,6 +5,7 @@ import { Link } from "react-router";
 
 import { Can } from "@/components/Can";
 import { Users } from "lucide-react";
+import { AppDialog } from "@/components/public/AppDialog";
 import ListPage, { ListRowActions } from "@/components/public/ListPage";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -114,7 +115,15 @@ export default function EmployeesPage() {
         ))}
       </ListPage>
 
-      {open && <EmployeeForm onClose={() => setOpen(false)} />}
+      <AppDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={t("Add employee")}
+        size="lg"
+        contentClassName="max-h-[90vh] overflow-y-auto"
+      >
+        <EmployeeForm onClose={() => setOpen(false)} />
+      </AppDialog>
     </div>
   );
 }

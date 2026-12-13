@@ -107,7 +107,14 @@ export default function ChecklistDetailPage() {
         icon={<ClipboardCheck aria-hidden="true" />}
         title={data.name}
         badge={<DeploymentBadge status={data.collection.status} />}
-        description={<code>{data.code}</code>}
+        description={
+          <div className="space-y-1">
+            <div>{t("Checklist code")}: <code>{data.code}</code></div>
+            {data.collection.form_id && data.collection.form_id !== data.code ? (
+              <div>{t("ODK form ID")}: <code>{data.collection.form_id}</code></div>
+            ) : null}
+          </div>
+        }
         actions={
           <Can permission="inspections.deploy_checklist">
             <Button

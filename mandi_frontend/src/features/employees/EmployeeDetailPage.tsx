@@ -133,7 +133,7 @@ export default function EmployeeDetailPage() {
         <TabsList>
           <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
           <Can permission="accounts.change_user">
-            <TabsTrigger value="collect">{t("ODK Collect access")}</TabsTrigger>
+            <TabsTrigger value="collect">{t("Checklist and ODK access")}</TabsTrigger>
           </Can>
         </TabsList>
         <TabsContent value="overview">
@@ -227,6 +227,7 @@ export default function EmployeeDetailPage() {
             <CollectAccessSection
               employee={data}
               checklists={checklists.data ?? []}
+              checklistsLoading={checklists.isPending}
               projectNames={projectNames}
               projectDirectory={projectDirectory.data}
             />
@@ -235,13 +236,7 @@ export default function EmployeeDetailPage() {
       </Tabs>
 
       {editing ? (
-        <EmployeeEditDialog
-          key={data.id}
-          employee={data}
-          checklists={checklists.data ?? []}
-          projectNames={projectNames}
-          onClose={() => setEditing(false)}
-        />
+        <EmployeeEditDialog key={data.id} employee={data} onClose={() => setEditing(false)} />
       ) : null}
     </div>
   );

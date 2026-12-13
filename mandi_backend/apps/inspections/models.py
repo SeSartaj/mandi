@@ -1,11 +1,20 @@
-from django.core.validators import FileExtensionValidator
+from django.core.validators import FileExtensionValidator, RegexValidator
 from django.db import models
 
 from apps.core.models import BaseModel
 
 
 class Checklist(BaseModel):
-    code = models.CharField(max_length=100, unique=True)
+    code = models.CharField(
+        max_length=64,
+        unique=True,
+        validators=[
+            RegexValidator(
+                regex=r"^[A-Za-z_][A-Za-z0-9._-]*$",
+                message="Use an ODK form ID: start with a letter or underscore and use only letters, numbers, dots, underscores, or hyphens.",
+            )
+        ],
+    )
     name = models.CharField(max_length=250)
     xlsform = models.FileField(
         upload_to="checklists/xlsforms/",
@@ -15,10 +24,14 @@ class Checklist(BaseModel):
     )
     require_location = models.BooleanField(default=False)
     require_photo = models.BooleanField(default=False)
+    is_test = models.BooleanField(default=False)
     minimum_duration = models.PositiveIntegerField(default=0, help_text="Warn below this number of seconds; zero disables the warning.")
 
     class Meta:
-        permissions = [("deploy_checklist", "Can deploy checklists")]
+        permissions = [
+            ("deploy_checklist", "Can deploy checklists"),
+            ("delete_test_checklist", "Can delete test checklists and their submissions"),
+        ]
 
     def __str__(self):
         return self.name
