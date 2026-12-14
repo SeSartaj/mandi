@@ -1,0 +1,2 @@
+# Installed into the persistent Caddy routes volume as github-webhook.caddy.
+reverse_proxy /hooks/github/deploy deploy-webhook:8081

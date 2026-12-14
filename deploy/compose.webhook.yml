@@ -1,0 +1,37 @@
+name: mandi-webhook
+
+services:
+  receiver:
+    image: python:3.13-slim-bookworm
+    entrypoint: ["python", "-u", "/app/github_webhook.py", "serve"]
+    user: ${MANDI_WEBHOOK_UID:?Set the deploy account UID}:${MANDI_WEBHOOK_GID:?Set the deploy account GID}
+    environment:
+      GITHUB_REPOSITORY_ID: ${GITHUB_REPOSITORY_ID:?Set the GitHub repository ID}
+    volumes:
+      - type: bind
+        source: ${MANDI_WEBHOOK_STATE:?Set the webhook state directory}/github_webhook.py
+        target: /app/github_webhook.py
+        read_only: true
+      - type: bind
+        source: ${MANDI_WEBHOOK_STATE}/secret
+        target: /run/mandi-webhook-secret
+        read_only: true
+      - type: bind
+        source: ${MANDI_WEBHOOK_STATE}/queue
+        target: /queue
+    networks:
+      edge:
+        aliases: [deploy-webhook]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 192m
+    pids_limit: 24
+    restart: unless-stopped
+    logging:
+      driver: local
+
+networks:
+  edge:
+    external: true
+    name: ${MANDI_EDGE_NETWORK:-mandi_edge}

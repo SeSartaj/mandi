@@ -149,6 +149,39 @@ Docker volumes, and this runtime directory across deployments. Do not run
 `docker compose down -v`. Old images are intentionally retained; prune unused
 images only after verifying backups and which releases you want to retain.
 
+### Deploy automatically from GitHub
+
+Run the installer as the account that performs Mandi deployments after the
+first release. It starts the receiver on the existing Docker edge network and
+adds one user cron entry. Use the numeric ID of the GitHub repository and its
+HTTPS clone URL. A private repository also needs Git credentials for that
+account with read access to the repository.
+
+```bash
+bash deploy/install-github-webhook.sh "$PWD" "$HOME/.config/mandi-deploy-webhook" \
+  1445495340 https://github.com/SeSartaj/mandi.git mandi-proxy-1
+```
+
+In the GitHub repository's **Settings → Webhooks**, add an active webhook with
+payload URL `https://inspection.afda.gov.af/hooks/github/deploy`, content type
+`application/json`, SSL verification enabled, and **Just the push event**.
+Enter the secret from `~/.config/mandi-deploy-webhook/secret` directly into
+GitHub. The public HTTPS proxy must forward this path, the POST body, and the
+GitHub headers to Mandi's Caddy endpoint.
+
+The installer keeps a copy of its files in the state directory. If the Caddy
+container is recreated from an older image that lacks the webhook import,
+rerun the installer from that directory with the same arguments.
+
+The receiver validates the signature, accepts pushes to `main` from that
+repository, and queues a deployment. The worker checks the queue once a minute,
+fast-forwards a clean production checkout to GitHub's `main`, and calls
+`scripts/deploy.sh` when the revision differs from the active release. A GitHub
+delivery with HTTP `202` means the event was queued. See the deployment result
+with `journalctl -t mandi-deploy-webhook`. If a deployment fails, fix the cause
+and redeliver the push from GitHub. Disable the marked cron entry before a
+manual rollback if a queued push could redeploy the latest `main`.
+
 ## Forms and employees
 
 1. Create establishments in Mandi.

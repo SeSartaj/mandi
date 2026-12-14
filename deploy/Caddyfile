@@ -6,6 +6,7 @@
 {$MANDI_DOMAIN}:{$HTTPS_PORT} {
 	tls {$TLS_ISSUER}
 	encode zstd gzip
+	import /etc/caddy/routes/github-webhook*.caddy
 	import /etc/caddy/routes/mandi.caddy
 }
 {$ODK_DOMAIN}:{$HTTPS_PORT} {
@@ -15,6 +16,7 @@
 
 # Plain-HTTP routes for an external reverse proxy that terminates TLS itself.
 http://{$MANDI_DOMAIN}:{$HTTP_PORT} {
+	import /etc/caddy/routes/github-webhook*.caddy
 	import /etc/caddy/routes/mandi.caddy
 }
 http://{$ODK_DOMAIN}:{$HTTP_PORT} {
