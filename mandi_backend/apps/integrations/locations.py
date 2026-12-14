@@ -17,42 +17,86 @@ def external_id(value):
     return _text(value.get("id")) if isinstance(value, dict) else ""
 
 
+# Sources spell the same place with different Arabic/Persian/Pashto letters
+# (Kabul "کابل", Kunar "کنړ"/"کنر ها", Maidan Wardak "میدان وردگ"/"میدان وردک").
+_LOCATION_LETTER_VARIANTS = str.maketrans({
+    "ي": "ی", "ى": "ی",
+    "ك": "ک", "گ": "ک", "ګ": "ک",
+    "ړ": "ر", "ډ": "د", "ټ": "ت", "ڼ": "ن",
+    "ة": "ه", "ۀ": "ه",
+})
+
+
+def _location_names(value):
+    """Return every spelling a source may send for one location."""
+    if isinstance(value, dict):
+        names = []
+        for key in ("name_fa", "name", "name_local", "name_en", "name_ps", "label", "value"):
+            item = value.get(key)
+            if isinstance(item, str) and item.strip() and item.strip() not in names:
+                names.append(item.strip())
+        return names
+    if isinstance(value, (list, tuple, set)):
+        names = []
+        for item in value:
+            for name in _location_names(item):
+                if name not in names:
+                    names.append(name)
+        return names
+    name = _text(value)
+    return [name] if name else []
+
+
 def mapping_key(remote_id, name, parent_key=""):
     if _text(remote_id):
         return "id:" + _text(remote_id)
-    normalized = " ".join(unicodedata.normalize("NFKC", _text(name)).casefold().split())
+    names = _location_names(name)
+    normalized = " ".join(unicodedata.normalize("NFKC", names[0]).casefold().split()) if names else ""
     if not normalized:
         return ""
     return "name:" + hashlib.sha256(f"{parent_key}\0{normalized}".encode()).hexdigest()
 
 
 def _normalized_location_name(value):
-    normalized = unicodedata.normalize("NFKC", _text(value)).casefold()
-    return " ".join(normalized.split())
+    text = unicodedata.normalize("NFKC", _text(value))
+    text = "".join(
+        char for char in text if unicodedata.category(char) not in {"Mn", "Cf"}
+    )
+    normalized = text.translate(_LOCATION_LETTER_VARIANTS).casefold()
+    words = " ".join(normalized.split())
+    # Some sources keep the Dari plural suffix in "کنر ها" while others drop it.
+    if words.endswith(" ها"):
+        words = words[:-3].rstrip()
+    return words
 
 
-def _matching_provinces(name):
+def _matching_provinces(value):
     """Return active Afghan provinces whose English or local name matches exactly."""
-    normalized = _normalized_location_name(name)
+    normalized = {
+        name for name in (_normalized_location_name(item) for item in _location_names(value)) if name
+    }
     if not normalized:
         return Province.objects.none()
     matches = []
     for province in Province.objects.filter(
         country__code="AF", country__is_active=True, is_active=True,
     ).only("pk", "name", "name_local"):
-        if normalized in {
+        province_names = {
             _normalized_location_name(province.name),
             _normalized_location_name(province.name_local),
-        }:
+        }
+        if normalized & province_names:
             matches.append(province.pk)
     return Province.objects.filter(pk__in=matches)
 
 
 def _observe(model, source, remote_id, name, parent=None):
-    key = mapping_key(remote_id, name, parent.external_key if parent else "")
+    names = _location_names(name)
+    display_name = names[0] if names else ""
+    key = mapping_key(remote_id, names, parent.external_key if parent else "")
     if not key:
         return None
-    defaults = {"external_id": _text(remote_id), "external_name": _text(name)}
+    defaults = {"external_id": _text(remote_id), "external_name": display_name}
     if model is DistrictMapping:
         defaults["external_province"] = parent
     mapping, _ = model.objects.get_or_create(source_id=source, external_key=key, defaults=defaults)
@@ -62,11 +106,11 @@ def _observe(model, source, remote_id, name, parent=None):
         mapping.district = None
         mapping.save(update_fields=["external_province", "district", "updated_at"])
     # Names can change without changing an external location's identity.
-    if name and mapping.external_name != _text(name):
-        mapping.external_name = _text(name)
+    if display_name and mapping.external_name != display_name:
+        mapping.external_name = display_name
         mapping.save(update_fields=["external_name", "updated_at"])
     if model is ProvinceMapping and mapping.province_id is None:
-        candidates = list(_matching_provinces(mapping.external_name))
+        candidates = list(_matching_provinces(names or [mapping.external_name]))
         if len(candidates) == 1:
             mapping.province = candidates[0]
             mapping.full_clean()

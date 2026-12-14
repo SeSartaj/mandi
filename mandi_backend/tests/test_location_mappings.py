@@ -98,6 +98,29 @@ class LocationMappingTests(TestCase):
         resolve_locations("survey", {"province": "Kabul", "district": "Injil"})
         self.assertEqual(DistrictMapping.objects.count(), 2)
 
+    def test_local_spelling_variants_are_auto_mapped(self):
+        cases = (
+            ("میدان وردگ", "Maidan Wardak"),
+            ("کنړ", "Kunar"),
+            ("پنجشیر", "Panjsher"),
+        )
+        for index, (spelling, english) in enumerate(cases):
+            province, _, review = resolve_locations(
+                "survey", {"province": spelling, "province_external_id": str(810 + index)}
+            )
+            self.assertEqual(province, Province.objects.get(name=english))
+            self.assertEqual(review, {})
+
+    def test_structured_source_names_match_english_and_keep_local_display(self):
+        province, _, review = resolve_locations("licensing", {
+            "province_external_id": "820",
+            "province": {"name_en": "Kunar", "name_fa": "کنړ", "name_ps": "کنړ"},
+        })
+        self.assertEqual(province, Province.objects.get(name="Kunar"))
+        self.assertEqual(review, {})
+        mapping = ProvinceMapping.objects.get(source_id="licensing", external_id="820")
+        self.assertEqual(mapping.external_name, "کنړ")
+
     def test_reviewed_province_applies_while_district_is_pending(self):
         details = dict(self.details, province="Kabul", province_external_id="1")
         resolve_locations("survey", details)
