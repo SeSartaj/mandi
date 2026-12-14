@@ -51,7 +51,9 @@ LibreOffice/ffmpeg for Mandi, so it takes longer than later code deployments.
    ```
 
    Set `MANDI_DOMAIN`, `ODK_DOMAIN`, `PUBLIC_COLLECTION_URL`
-   (`https://ODK_DOMAIN`), `SYSADMIN_EMAIL`, `MANDI_ADMIN_EMAIL`,
+   (`https://ODK_DOMAIN`, or `https://MANDI_DOMAIN` when only one hostname is
+   available: Central's `/v1/*` API is also routed on the Mandi host),
+   `SYSADMIN_EMAIL`, `MANDI_ADMIN_EMAIL`,
    `ODK_ADMIN_EMAIL`, and `ODK_EMAIL` to your real domains and email addresses.
    Leave `LAN_HTTP_HOST` empty in production. Keep the generated passwords/secret.
    Use distinct addresses for the Central administrator and integration user.

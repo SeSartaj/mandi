@@ -7,7 +7,15 @@
 	tls {$TLS_ISSUER}
 	encode zstd gzip
 	import /etc/caddy/routes/github-webhook*.caddy
-	import /etc/caddy/routes/mandi.caddy
+	# Central's Collect API lives under /v1 on the Mandi host too, so the
+	# settings QR can use the public domain even without a separate
+	# collect hostname.
+	handle /v1/* {
+		reverse_proxy central-service:8383
+	}
+	handle {
+		import /etc/caddy/routes/mandi.caddy
+	}
 }
 {$ODK_DOMAIN}:{$HTTPS_PORT} {
 	tls {$TLS_ISSUER}
@@ -17,7 +25,12 @@
 # Plain-HTTP routes for an external reverse proxy that terminates TLS itself.
 http://{$MANDI_DOMAIN}:{$HTTP_PORT} {
 	import /etc/caddy/routes/github-webhook*.caddy
-	import /etc/caddy/routes/mandi.caddy
+	handle /v1/* {
+		reverse_proxy central-service:8383
+	}
+	handle {
+		import /etc/caddy/routes/mandi.caddy
+	}
 }
 http://{$ODK_DOMAIN}:{$HTTP_PORT} {
 	reverse_proxy central-service:8383

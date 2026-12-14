@@ -61,6 +61,11 @@ exit 0
             text=True,
         )
 
+    def test_public_mandi_host_also_serves_the_collect_api(self):
+        caddyfile = (ROOT / "deploy" / "Caddyfile").read_text()
+        self.assertEqual(caddyfile.count("handle /v1/*"), 2)
+        self.assertIn("reverse_proxy central-service:8383", caddyfile)
+
     def test_setup_generates_secrets_once_and_never_executes_dotenv(self):
         path = self.root / ".env"
         original = path.read_text()
