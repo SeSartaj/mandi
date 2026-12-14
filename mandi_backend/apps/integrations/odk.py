@@ -251,37 +251,106 @@ class OdkProvider:
         return response is not None and response.status_code == 404
 
     @classmethod
-    def _structure_warning(cls, exc):
+    def _form_warnings(cls, exc):
+        """Warnings Central returned for an otherwise valid upload (400.16).
+
+        Central answers ``400.16`` when a form is valid but triggers a workflow
+        warning, e.g. a structural change that drops fields, a form ID that is
+        still in the Trash, or non-fatal XLSForm warnings. The payload is
+        ``{"code": 400.16, "details": {"warnings": {...}}}``.
+        """
         response = cls._response(exc)
         if response is None or response.status_code != 400:
-            return False
+            return None
         try:
-            return (response.json() or {}).get("code") == 400.16
+            body = response.json() or {}
         except ValueError:
-            return False
+            return None
+        if not isinstance(body, dict) or body.get("code") != 400.16:
+            return None
+        details = body.get("details")
+        details = details if isinstance(details, dict) else {}
+        warnings = details.get("warnings")
+        warnings = dict(warnings) if isinstance(warnings, dict) else {}
+        # Older Central versions listed removed fields directly in details.
+        legacy_fields = details.get("fields")
+        if isinstance(legacy_fields, list) and legacy_fields:
+            warnings["workflowWarnings"] = [
+                *(warnings.get("workflowWarnings") or []),
+                {"type": "structureChanged", "details": legacy_fields},
+            ]
+        return warnings
+
+    @staticmethod
+    def _structure_fields(warnings):
+        """Field names removed by a structural change, if that is the warning."""
+        fields = []
+        for warning in warnings.get("workflowWarnings") or []:
+            if not isinstance(warning, dict):
+                continue
+            if warning.get("type") != "structureChanged":
+                continue
+            removed = warning.get("details")
+            if isinstance(removed, list):
+                fields.extend(str(item) for item in removed if item)
+        return fields
 
     @classmethod
-    def _structure_fields(cls, exc):
-        response = cls._response(exc)
-        try:
-            body = response.json() if response is not None else {}
-        except ValueError:
-            body = {}
-        details = body.get("details") if isinstance(body, dict) else None
-        fields = (details or {}).get("fields") if isinstance(details, dict) else None
-        return [str(item) for item in fields or []]
+    def _trash_warning_only(cls, warnings):
+        """True when the only warning is a Trash entry with the same form ID.
+
+        Central keeps a deleted form in its Trash and asks for explicit
+        confirmation before the same ID is created again. Mandi deleted that
+        form (or the checklist was already gone), so nothing is live and no
+        submissions can be lost by proceeding.
+        """
+        workflow = [
+            warning
+            for warning in warnings.get("workflowWarnings") or []
+            if isinstance(warning, dict)
+        ]
+        return (
+            bool(workflow)
+            and not warnings.get("xlsFormWarnings")
+            and all(warning.get("type") == "deletedFormExists" for warning in workflow)
+        )
 
     @classmethod
-    def _structure_error(cls, exc):
-        fields = cls._structure_fields(exc)
-        changed = ", ".join(fields) if fields else "one or more questions or choice lists"
+    def _warnings_error(cls, warnings):
+        fields = cls._structure_fields(warnings)
+        if fields:
+            changed = ", ".join(fields)
+            return CollectionError(
+                "The form's structure differs from the version already published in "
+                f"ODK Central ({changed}). Mandi will not overwrite the structure "
+                "silently because existing submissions could become unreadable. "
+                "Hint: keep existing question names, types and choice lists unchanged; "
+                "publish structural changes as a new checklist with a new code so it "
+                "gets its own form."
+            )
+        reasons = []
+        for item in warnings.get("xlsFormWarnings") or []:
+            if isinstance(item, dict):
+                reasons.append(str(item.get("message") or item.get("code") or item))
+            elif item:
+                reasons.append(str(item))
+        for item in warnings.get("workflowWarnings") or []:
+            if not isinstance(item, dict):
+                continue
+            kind = str(item.get("type") or "warning")
+            if kind == "deletedFormExists":
+                continue
+            details = item.get("details")
+            detail = ""
+            if isinstance(details, dict):
+                detail = ", ".join(str(value) for value in details.values() if value)
+            elif isinstance(details, list):
+                detail = ", ".join(str(value) for value in details if value)
+            reasons.append(f"{kind}{f' ({detail})' if detail else ''}")
+        reason = "; ".join(reasons) or "Central reported form warnings"
         return CollectionError(
-            "The form's structure differs from the version already published in "
-            f"ODK Central ({changed}). Mandi will not overwrite the structure "
-            "silently because existing submissions could become unreadable. "
-            "Hint: keep existing question names, types and choice lists unchanged; "
-            "publish structural changes as a new checklist with a new code so it "
-            "gets its own form."
+            "ODK Central accepted the form but reported warnings: "
+            f"{reason}. Fix the XLSForm and deploy again."
         )
 
     def deploy(self, deployment, content, force=False, dataset=None):
@@ -291,20 +360,32 @@ class OdkProvider:
         }
 
         def upload(path, **kwargs):
-            try:
-                return request("POST", path, **kwargs)
-            except CollectionError as exc:
-                if not self._structure_warning(exc):
+            retried = False
+            while True:
+                try:
+                    return request("POST", path, **kwargs)
+                except CollectionError as exc:
+                    warnings = self._form_warnings(exc)
+                    if warnings is None:
+                        raise
+                    if not retried and (
+                        force or self._trash_warning_only(warnings)
+                    ):
+                        # Either an operator confirmed the structural change, or
+                        # the same form ID only exists in Central's Trash. A
+                        # trashed form is not live, so nothing can be overwritten.
+                        retried = True
+                        params = dict(kwargs.get("params") or {})
+                        params["ignoreWarnings"] = "true"
+                        kwargs["params"] = params
+                        continue
+                    if not force:
+                        error = self._warnings_error(warnings)
+                        error.structure_conflict = bool(
+                            self._structure_fields(warnings)
+                        )
+                        raise error from exc
                     raise
-                if not force:
-                    error = self._structure_error(exc)
-                    error.structure_conflict = True
-                    raise error from exc
-                # Explicit operator confirmation: publish the structural change.
-                params = dict(kwargs.get("params") or {})
-                params["ignoreWarnings"] = "true"
-                kwargs["params"] = params
-                return request("POST", path, **kwargs)
 
         # Probe first: never interpret auth/network/server errors as 'form missing'.
         try:

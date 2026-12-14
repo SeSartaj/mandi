@@ -666,7 +666,13 @@ class OdkAdapterTests(SimpleTestCase):
         warning = Mock(status_code=400)
         warning.json.return_value = {
             "code": 400.16,
-            "details": {"fields": ["label"]},
+            "details": {
+                "warnings": {
+                    "workflowWarnings": [
+                        {"type": "structureChanged", "details": ["label"]}
+                    ]
+                }
+            },
         }
         error = CollectionError("structure changed")
         error.__cause__ = requests.HTTPError(response=warning)
@@ -688,7 +694,13 @@ class OdkAdapterTests(SimpleTestCase):
         warning = Mock(status_code=400)
         warning.json.return_value = {
             "code": 400.16,
-            "details": {"fields": ["label"]},
+            "details": {
+                "warnings": {
+                    "workflowWarnings": [
+                        {"type": "structureChanged", "details": ["label"]}
+                    ]
+                }
+            },
         }
         error = CollectionError("structure changed")
         error.__cause__ = requests.HTTPError(response=warning)
@@ -704,6 +716,66 @@ class OdkAdapterTests(SimpleTestCase):
             if call.args[0] == "POST" and call.args[1].endswith("/draft")
         ]
         self.assertEqual(retried[-1].kwargs["params"], {"ignoreWarnings": "true"})
+
+    @patch("apps.integrations.odk.request")
+    def test_form_id_in_trash_is_recreated_without_operator_confirmation(self, request):
+        response = Mock(status_code=404)
+        missing = CollectionError("Missing")
+        missing.__cause__ = requests.HTTPError(response=response)
+        warning = Mock(status_code=400)
+        warning.json.return_value = {
+            "code": 400.16,
+            "details": {
+                "warnings": {
+                    "workflowWarnings": [
+                        {
+                            "type": "deletedFormExists",
+                            "details": {"xmlFormId": "form"},
+                        }
+                    ]
+                }
+            },
+        }
+        trashed = CollectionError("deleted form exists")
+        trashed.__cause__ = requests.HTTPError(response=warning)
+        attachments = Mock()
+        attachments.json.return_value = []
+        request.side_effect = [missing, trashed, Mock(), attachments, Mock()]
+        OdkProvider().deploy(Mock(project_id="1", form_id="form"), b"xls")
+        creates = [
+            call
+            for call in request.call_args_list
+            if call.args == ("POST", "projects/1/forms")
+        ]
+        self.assertEqual(len(creates), 2)
+        self.assertNotIn("ignoreWarnings", creates[0].kwargs["params"])
+        self.assertEqual(
+            creates[1].kwargs["params"],
+            {"publish": "false", "ignoreWarnings": "true"},
+        )
+
+    @patch("apps.integrations.odk.request")
+    def test_xlsform_warnings_are_reported_as_warnings_not_structure(self, request):
+        warning = Mock(status_code=400)
+        warning.json.return_value = {
+            "code": 400.16,
+            "details": {
+                "warnings": {
+                    "xlsFormWarnings": [
+                        {"code": "duplicate_name", "message": "Duplicate name"}
+                    ]
+                }
+            },
+        }
+        error = CollectionError("warnings")
+        error.__cause__ = requests.HTTPError(response=warning)
+        request.side_effect = [Mock(), error]
+        with self.assertRaises(CollectionError) as raised:
+            OdkProvider().deploy(Mock(project_id="1", form_id="form"), b"xls")
+        message = str(raised.exception)
+        self.assertIn("Duplicate name", message)
+        self.assertNotIn("structure differs", message)
+        self.assertFalse(getattr(raised.exception, "structure_conflict", False))
 
 
 @override_settings(
