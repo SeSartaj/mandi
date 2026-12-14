@@ -364,6 +364,7 @@ export default function SubmissionsPage() {
   const questionValue = (submission: Submission, name: string) => {
     const answer = submission.answers?.find((item) => item.name === name);
     if (!answer) return "—";
+    const translatedDisplay = answer.display_translations?.[language];
     const question = questionList.find((item) => item.name === name);
     const type = (question?.type || answer.type || "").toLowerCase();
     if (type === "location" || type.endsWith("geopoint")) {
@@ -377,14 +378,19 @@ export default function SubmissionsPage() {
           }
         >
           <SubmissionLocationMap
-            title={question ? questionLabel(question) : answer.label || answer.name}
+            title={
+              question
+                ? questionLabel(question)
+                : localizedText(answer.label_translations, answer.label || answer.name)
+            }
             value={answer.value}
-            fallback={answer.display}
+            fallback={translatedDisplay || answer.display}
             accuracyMeters={answer.accuracy}
           />
         </Suspense>
       );
     }
+    if (translatedDisplay) return translatedDisplay;
     if (!question) return answer.display || "—";
     if (
       question.choices.length &&

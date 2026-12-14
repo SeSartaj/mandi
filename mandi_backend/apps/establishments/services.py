@@ -537,6 +537,7 @@ def _source_map_details(establishment, record):
         "owner_phone",
         "owner_email",
         "technical_manager",
+        "technical_manager_name",
         "technical_manager_phone",
         "technical_staff_count",
         "activities",

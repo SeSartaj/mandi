@@ -75,17 +75,20 @@ def deploy(actor, pk, project_id=None, force=False):
         deployment.form_id = form_id
         deployment.status = "not_deployed"
         deployment.error = ""
+        deployment.entity_list = ""
+        deployment.deployed_at = None
         deployment.save(
-            update_fields=["project_id", "form_id", "status", "error"]
+            update_fields=["project_id", "form_id", "status", "error", "entity_list", "deployed_at"]
         )
     # Atomic claim prevents two uploads from racing to publish different drafts.
+    started_at = timezone.now()
     if (
         not FormDeployment.objects.filter(pk=deployment.pk)
         .filter(
             ~Q(status="deploying")
-            | Q(started_at__lt=timezone.now() - timedelta(minutes=15))
+            | Q(started_at__lt=started_at - timedelta(minutes=15))
         )
-        .update(status="deploying", error="", started_at=timezone.now())
+        .update(status="deploying", error="", started_at=started_at)
     ):
         raise ValidationError(
             "This checklist is already deploying. Retry after it finishes."
@@ -138,7 +141,7 @@ def deploy(actor, pk, project_id=None, force=False):
             entity_list_ready = FormDeployment.objects.filter(
                 provider=settings.COLLECTION_PROVIDER,
                 project_id=project,
-                status="deployed",
+                deployed_at__isnull=False,
                 entity_list=dataset,
             ).exists()
             if not entity_list_ready:
@@ -176,7 +179,7 @@ def deploy(actor, pk, project_id=None, force=False):
             status="failed", error="Deployment interrupted. Check server logs."
         )
         raise
-    deployment.started_at = timezone.now()
+    deployment.started_at = started_at
     deployment.status = "deployed"
     deployment.error = ""
     deployment.deployed_at = timezone.now()

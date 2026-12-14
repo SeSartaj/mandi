@@ -261,6 +261,7 @@ export type Checklist = {
 export type SubmissionScoreSection = {
   key: string;
   label: string;
+  label_translations?: Record<string, string>;
   score: number;
   max: number | null;
   percent: number | null;
@@ -290,10 +291,13 @@ export type SubmissionAttachment = {
 export type SubmissionAnswer = {
   name: string;
   label: string;
+  label_translations?: Record<string, string>;
   value: unknown;
   display: string;
+  display_translations?: Record<string, string>;
   type: string;
   group: string;
+  group_translations?: Record<string, string>;
   accuracy?: number | null;
   media: SubmissionAnswerMedia[];
 };

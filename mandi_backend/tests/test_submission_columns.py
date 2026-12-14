@@ -11,7 +11,7 @@ from openpyxl import Workbook
 
 from apps.establishments.models import Establishment, EstablishmentType
 from apps.inspections.models import Checklist
-from apps.integrations.models import CollectionSubmission, FormDeployment
+from apps.integrations.models import CollectionSubmission, FormDeployment, FormVersion
 from apps.integrations.submissions import form_schema, submission_answers
 from config.api.collection import CollectionSubmissionSerializer
 
@@ -143,6 +143,54 @@ class SubmissionColumnsTests(TestCase):
             self.deployment.schema,
         )
         self.assertEqual([answer["name"] for answer in answers], ["q1"])
+
+    def test_submission_detail_returns_translated_answers_and_metadata(self):
+        submission = CollectionSubmission.objects.get(submission_id="s0")
+        submission.data["inspection_date"] = "2026-12-14"
+        submission.save(update_fields=["data"])
+
+        response = self.client.get(f"/api/v1/collection-submissions/{submission.pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        answers = {answer["name"]: answer for answer in response.data["answers"]}
+        self.assertEqual(answers["q1"]["label_translations"]["ps"], "پاک دی؟")
+        self.assertEqual(answers["q1"]["display_translations"]["ps"], "هو")
+        self.assertEqual(answers["inspection_date"]["label_translations"]["ps"], "د تفتیش نېټه")
+        self.assertEqual(answers["inspection_date"]["display"], "2026-12-14")
+
+    def test_submission_recovers_translations_from_its_published_version(self):
+        workbook = Workbook()
+        survey = workbook.active
+        survey.title = "survey"
+        survey.append(["type", "name", "label", "label::Pashto (ps)"])
+        survey.append(["begin_group", "old_section", "Previous section", "پخوانۍ برخه"])
+        survey.append(["select_one old_choices", "q1", "Previous question", "پخوانۍ پوښتنه؟"])
+        survey.append(["end_group", "", "", ""])
+        choices = workbook.create_sheet("choices")
+        choices.append(["list_name", "name", "label", "label::Pashto (ps)"])
+        choices.append(["old_choices", "yes", "Previous choice", "پخوانی انتخاب"])
+        content = BytesIO()
+        workbook.save(content)
+        workbook.close()
+        version = FormVersion.objects.create(
+            deployment=self.deployment,
+            version="old",
+            schema={"labels": {"q1": "Previous question"}},
+            xlsform=SimpleUploadedFile("old.xlsx", content.getvalue()),
+        )
+        self.addCleanup(version.xlsform.delete, save=False)
+        submission = CollectionSubmission.objects.create(
+            deployment=self.deployment,
+            form_version="old",
+            submission_id="archived-language",
+            data={"old_section": {"q1": "yes"}},
+        )
+
+        answer = CollectionSubmissionSerializer(submission).data["answers"][0]
+
+        self.assertEqual(answer["label_translations"]["ps"], "پخوانۍ پوښتنه؟")
+        self.assertEqual(answer["display_translations"]["ps"], "پخوانی انتخاب")
+        self.assertEqual(answer["group_translations"]["ps"], "پخوانۍ برخه")
 
     def test_submission_location_answer_preserves_geojson_accuracy(self):
         self.deployment.schema["labels"]["inspection_location"] = "Inspection location"

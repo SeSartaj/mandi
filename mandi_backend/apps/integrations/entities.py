@@ -9,12 +9,15 @@ establishment gets a deterministic, project-scoped UUID that is stored in
 import csv
 import io
 import uuid as uuid_module
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from django.conf import settings
 
 from apps.establishments.models import Establishment
 
+from .entity_labels import display_text, pharmacy_type_label
+from .models import EntityBinding
 from .odk_access_scope import (ENTITY_SCOPE_PROPERTY, GLOBAL_SCOPE_PROPERTY, GLOBAL_SCOPE_VALUE, establishment_scope_key)
 from .odk import request
 from .providers import CollectionError
@@ -43,6 +46,8 @@ ENTITY_PROPERTIES = (
     "status",
     "active",
 )
+ENTITY_UPDATE_WORKERS = 4
+ENTITY_UPDATE_WINDOW = 32
 
 
 def _status(exc):
@@ -99,9 +104,7 @@ def _source_details(establishment):
 
 def _value(source, key, fallback=""):
     value = source.get(key) if isinstance(source, dict) else None
-    if value is None or value == "":
-        return str(fallback or "")
-    return str(value)
+    return display_text(value) or display_text(fallback)
 
 
 def establishment_entity(establishment, entity_uuid, licensing=None):
@@ -111,6 +114,7 @@ def establishment_entity(establishment, entity_uuid, licensing=None):
     )
     province = establishment.province.name if establishment.province else ""
     district = establishment.district.name if establishment.district else ""
+    technical_manager = _value(licensing, "technical_manager_name") or _value(licensing, "technical_manager")
     data = {
         ENTITY_SCOPE_PROPERTY: establishment_scope_key(establishment),
         GLOBAL_SCOPE_PROPERTY: GLOBAL_SCOPE_VALUE,
@@ -132,14 +136,23 @@ def establishment_entity(establishment, entity_uuid, licensing=None):
         "owner": _value(licensing, "owner"),
         "owner_phone": _value(licensing, "owner_phone"),
         "owner_email": _value(licensing, "owner_email"),
-        "technical_manager": _value(licensing, "technical_manager"),
+        "technical_manager": technical_manager,
         "technical_manager_phone": _value(licensing, "technical_manager_phone"),
         "technical_staff_count": _value(licensing, "technical_staff_count"),
         "activities": _value(licensing, "activities"),
         "status": _value(licensing, "status"),
         "active": "true",
     }
-    label = f"{establishment.name} — {data['province']} — {data['kind']}".strip(" —")
+    name = display_text(establishment.name)
+    subtype = (
+        pharmacy_type_label(data["pharmacy_type"]) if establishment.kind_id == "pharmacy" else ""
+    )
+    kind_label = subtype or data["kind"]
+    suffix = " — ".join(
+        part for part in (data["province"][:120], kind_label) if part and part not in name
+    )
+    suffix = f" — {suffix}" if suffix else ""
+    label = (name[: max(0, 250 - len(suffix))].rstrip() + suffix).strip(" —")
     return {
         "uuid": str(entity_uuid),
         "label": label[:250],
@@ -154,8 +167,6 @@ def entity_binding(establishment, project_id):
     the project and establishment makes it deterministic, while the binding
     provides a direct reverse lookup for submitted inspections.
     """
-    from .models import EntityBinding
-
     raw_uuid = uuid_module.uuid5(
         uuid_module.NAMESPACE_URL,
         f"mandi-entity:{project_id}:{establishment.pk}",
@@ -173,8 +184,6 @@ def entity_binding(establishment, project_id):
 
 def establishment_for_entity(project_id, entity_uuid):
     """Resolve an Entity UUID submitted by a form to its establishment."""
-    from .models import EntityBinding
-
     value = str(entity_uuid or "").strip()
     if value.lower().startswith("uuid:"):
         value = value[5:]
@@ -245,6 +254,11 @@ def sync_entities(project_id=None, name=None):
     project_id = project_id or settings.ODK_PROJECT_ID
     name = ensure_dataset(project_id, name)
     current = download_entities(project_id, name)
+    bindings = dict(
+        EntityBinding.objects.filter(project_id=str(project_id))
+        .values_list("establishment_id", "entity_uuid")
+        .iterator(chunk_size=2000)
+    )
     establishments = (
         Establishment.objects.filter(merged_into__isnull=True).select_related("kind", "province", "district")
         .prefetch_related("source_links")
@@ -258,31 +272,50 @@ def sync_entities(project_id=None, name=None):
         "failed": 0,
     }
     to_create = []
+    to_update = []
     seen = set()
-    for establishment in establishments.iterator(chunk_size=200):
-        binding = entity_binding(establishment, project_id)
-        payload = establishment_entity(establishment, binding.entity_uuid)
-        uuid = payload["uuid"]
-        seen.add(uuid)
-        row = current.get(uuid)
-        if row is None:
-            to_create.append(payload)
-            continue
-        current_data = {
-            property_name: str(row.get(property_name) or "")
-            for property_name in ENTITY_PROPERTIES
-        }
-        if (
-            str(row.get("label") or "") == payload["label"]
-            and current_data == payload["data"]
-        ):
-            counts["unchanged"] += 1
-            continue
+
+    def update(payload):
         try:
-            update_entity(uuid, payload, project_id, name)
-            counts["updated"] += 1
+            update_entity(payload["uuid"], payload, project_id, name)
         except CollectionError:
-            counts["failed"] += 1
+            return "failed"
+        return "updated"
+
+    def flush_updates(pool):
+        for result in pool.map(update, to_update):
+            counts[result] += 1
+        to_update.clear()
+
+    # Central 2026.3 requires one request per edited Entity. Bound concurrency
+    # and queue size so a large reconciliation cannot flood Central.
+    with ThreadPoolExecutor(max_workers=ENTITY_UPDATE_WORKERS) as pool:
+        for establishment in establishments.iterator(chunk_size=200):
+            entity_uuid = bindings.get(establishment.pk)
+            if entity_uuid is None:
+                entity_uuid = entity_binding(establishment, project_id).entity_uuid
+            payload = establishment_entity(establishment, entity_uuid)
+            uuid = payload["uuid"]
+            seen.add(uuid)
+            row = current.get(uuid)
+            if row is None:
+                to_create.append(payload)
+                continue
+            current_data = {
+                property_name: str(row.get(property_name) or "")
+                for property_name in ENTITY_PROPERTIES
+            }
+            if (
+                str(row.get("label") or "") == payload["label"]
+                and current_data == payload["data"]
+            ):
+                counts["unchanged"] += 1
+                continue
+            to_update.append(payload)
+            if len(to_update) == ENTITY_UPDATE_WINDOW:
+                flush_updates(pool)
+        flush_updates(pool)
+
     try:
         counts["created"] = create_entities(to_create, project_id, name)
     except CollectionError:

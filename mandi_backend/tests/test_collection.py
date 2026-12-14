@@ -196,6 +196,9 @@ class CollectionWorkflowTests(TestCase):
     def test_deploy_uses_the_selected_project(self, provider, ensure, sync_entities):
         self.grant.active = False
         self.grant.save()
+        self.deployment.entity_list = "establishments"
+        self.deployment.deployed_at = timezone.now()
+        self.deployment.save(update_fields=["entity_list", "deployed_at"])
         deploy_checklist(self.admin, self.checklist.pk, project_id=5)
         self.deployment.refresh_from_db()
         self.assertEqual(self.deployment.project_id, "5")

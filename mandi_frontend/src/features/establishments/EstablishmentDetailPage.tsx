@@ -42,6 +42,7 @@ import EstablishmentForm from "@/features/establishments/EstablishmentForm";
 import EstablishmentMappings from "@/features/establishments/EstablishmentMappings";
 import SubmissionComparison from "@/features/submissions/SubmissionComparison";
 import SubmissionActivity from "@/features/submissions/SubmissionActivity";
+import { localizedFormText } from "@/features/submissions/translation";
 import {
   formatAddress1,
   formatAddress2,
@@ -642,7 +643,9 @@ export default function EstablishmentDetailPage() {
                   <TableBody>
                     {(selectedSubmission.scores?.sections ?? []).map((section) => (
                       <TableRow key={section.key}>
-                        <TableCell className="whitespace-normal">{section.label}</TableCell>
+                        <TableCell className="whitespace-normal">
+                          {localizedFormText(section.label_translations, section.label, i18n.language)}
+                        </TableCell>
                         <TableCell>
                           {section.score}
                           {section.max ? ` / ${section.max}` : ""}
@@ -673,8 +676,12 @@ export default function EstablishmentDetailPage() {
                       key={answer.name}
                       className="grid gap-1 py-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-4"
                     >
-                      <dt className="text-muted-foreground text-sm">{answer.label}</dt>
-                      <dd className="text-sm break-words">{answer.display}</dd>
+                      <dt className="text-muted-foreground text-sm">
+                        {localizedFormText(answer.label_translations, answer.label, i18n.language)}
+                      </dt>
+                      <dd className="text-sm break-words">
+                        {localizedFormText(answer.display_translations, answer.display, i18n.language)}
+                      </dd>
                     </div>
                   ))}
                 </dl>

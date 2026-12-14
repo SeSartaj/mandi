@@ -118,6 +118,7 @@ def candidate(category, record):
     # When the owner is also the technical manager, Licensing may omit a
     # separate technical_staff entry; use the applicant as the manager then.
     manager = staff[0] if staff else (applicant if record.get("is_owner_and_technical_same") else {})
+    manager_name = _person_name(manager)
     details = {
         "category": category,
         "application_id": application_id,
@@ -143,7 +144,8 @@ def candidate(category, record):
         "owner_name": _person_name(applicant),
         "owner_phone": str(applicant.get("phone_number") or applicant.get("phone") or ""),
         "owner_email": str(applicant.get("email") or ""),
-        "technical_manager": _plain_name(_person_name(manager)),
+        "technical_manager": _plain_name(manager_name),
+        "technical_manager_name": manager_name,
         "technical_manager_phone": str(manager.get("phone_number") or manager.get("phone") or ""),
         "technical_staff_count": len(staff),
         "activities": _joined_names(record.get("activity_domain")),

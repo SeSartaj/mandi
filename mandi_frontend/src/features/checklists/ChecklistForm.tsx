@@ -41,7 +41,7 @@ export default function ChecklistForm({
       xlsform: null,
       require_location: existing?.require_location ?? false,
       require_photo: existing?.require_photo ?? false,
-      is_test: existing?.is_test ?? false,
+      is_test: existing?.is_test ?? true,
       minimum_duration: existing?.minimum_duration ?? 0,
     },
   });

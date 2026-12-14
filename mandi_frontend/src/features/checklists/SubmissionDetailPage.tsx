@@ -19,6 +19,7 @@ import CorrectedAnswer, { useCorrectionIndex } from "@/features/submissions/Corr
 import SubmissionQualityReview from "@/features/submissions/SubmissionQualityReview";
 import { ReviewStatusBadge } from "@/features/submissions/ReviewStatusBadge";
 import SubmissionActivity from "@/features/submissions/SubmissionActivity";
+import { localizeSubmission } from "@/features/submissions/translation";
 const SubmissionLocationMap = lazy(() => import("@/features/submissions/SubmissionLocationMap"));
 import { useApiQuery } from "@/features/shared/api";
 import type { Submission } from "@/lib/api";
@@ -49,11 +50,15 @@ function groupAnswers(answers: SubmissionAnswer[]): AnswerGroup[] {
 }
 
 export default function SubmissionDetailPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { id } = useParams();
   const submission = useApiQuery<Submission>(["submission", id], `/collection-submissions/${id}/`);
 
-  const answers = useMemo(() => submission.data?.answers ?? [], [submission.data?.answers]);
+  const localized = useMemo(
+    () => (submission.data ? localizeSubmission(submission.data, i18n.language) : undefined),
+    [submission.data, i18n.language],
+  );
+  const answers = useMemo(() => localized?.answers ?? [], [localized?.answers]);
   const groups = useMemo(() => groupAnswers(answers), [answers]);
   const corrections = useCorrectionIndex(submission.data?.corrections ?? []);
   const shownCorrections = useMemo(() => new Set(answers.map((answer) => answer.name)), [answers]);
@@ -77,7 +82,7 @@ export default function SubmissionDetailPage() {
       />
     );
 
-  const data = submission.data!;
+  const data = localized!;
   const percent = data.scores?.percent;
 
   return (
@@ -114,7 +119,7 @@ export default function SubmissionDetailPage() {
                 establishmentId={data.establishment_id}
                 checklistId={data.checklist_id}
                 checklistName={data.checklist_name ?? t("Checklist")}
-                initialSubmissions={[data]}
+                initialSubmissions={submission.data ? [submission.data] : []}
               />
             ) : null}
           </>

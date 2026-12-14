@@ -5,7 +5,12 @@ from apps.accounts.services import require, scope_checklists
 from apps.integrations import collection, odk
 from apps.integrations.models import CollectionSubmission, CollectorGrant
 from apps.integrations.providers import CollectionError, provider
-from apps.integrations.submissions import extract_scores, point_accuracies, submission_answers
+from apps.integrations.submissions import (
+    extract_scores,
+    form_schema_from_xlsform,
+    point_accuracies,
+    submission_answers,
+)
 from apps.integrations.submissions import flatten_answers as flatten
 from apps.integrations.submission_activity import entry_metadata, submission_activity
 from django.shortcuts import get_object_or_404
@@ -80,7 +85,26 @@ def _media_version(obj):
 class CollectionSubmissionSerializer(serializers.Serializer):
     def __init__(self, *args, with_corrections=False, **kwargs):
         self.with_corrections = with_corrections
+        self.schemas = {}
         super().__init__(*args, **kwargs)
+
+    def version_and_schema(self, obj):
+        key = (obj.deployment_id, obj.form_version)
+        if key in self.schemas:
+            return self.schemas[key]
+
+        deployment = obj.deployment
+        version = deployment.versions.filter(version=obj.form_version).first() if obj.form_version else None
+        schema = (version.schema if version else (deployment.schema if not obj.form_version else {})) or {}
+        translation_keys = ("label_translations", "choice_translations", "group_translations")
+        if version and any(name not in schema for name in translation_keys):
+            # Recover translations from this submission's published workbook.
+            recovered = form_schema_from_xlsform(version)
+            schema = {**recovered, **schema}
+            for name in translation_keys:
+                schema[name] = {**(recovered.get(name) or {}), **(schema.get(name) or {})}
+        self.schemas[key] = version, schema
+        return version, schema
 
     def to_representation(self, obj):
         from apps.integrations.reviews import review_payload
@@ -104,8 +128,7 @@ class CollectionSubmissionSerializer(serializers.Serializer):
                 f"?v={media_version}"
             )
         display_data = {**data, "_attachments": obj.data.get("_attachments", [])}
-        version = obj.deployment.versions.filter(version=obj.form_version).first() if obj.form_version else None
-        schema = version.schema if version else (obj.deployment.schema if not obj.form_version else {})
+        version, schema = self.version_and_schema(obj)
         answers = submission_answers(display_data, schema)
         accuracies = point_accuracies(obj.data)
         for answer in answers:
@@ -142,7 +165,7 @@ class CollectionSubmissionSerializer(serializers.Serializer):
             ),
             "submitted_at": obj.submitted_at,
             "entry": entry_metadata(obj.data),
-            "scores": extract_scores(data),
+            "scores": extract_scores(data, schema),
             "answers": answers,
             "attachments": attachments,
             **({"corrections": correction_history(obj, schema)} if self.with_corrections else {}),

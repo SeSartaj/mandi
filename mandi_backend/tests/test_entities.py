@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 import requests
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
 from apps.establishments.models import Establishment, EstablishmentType
 from apps.inspections.models import Checklist
@@ -54,6 +55,32 @@ class EntityProjectionTests(SimpleTestCase):
         self.assertEqual(payload["data"]["license_number"], "LIC-1")
         self.assertEqual(payload["data"]["technical_staff_count"], "2")
         self.assertEqual(payload["data"]["active"], "true")
+
+    def test_projection_flattens_multilingual_names_and_labels_pharmacy_type(self):
+        establishment = Establishment(
+            name="دواخانه نمونه",
+            kind=EstablishmentType(code="pharmacy", name="Pharmacy"),
+        )
+        details = {
+            "province": {"name_en": "Kabul", "name_fa": "کابل"},
+            "district": "{'name_en': 'Paghman', 'name_ps': 'پغمان'}",
+            "pharmacy_type": 1,
+            "grade": 1,
+            "technical_manager": "Example Manager",
+            "technical_manager_name": {"name_fa": "مسئول نمونه", "name_en": "Example Manager"},
+        }
+        result = entities.establishment_entity(establishment, "entity-id", details)
+
+        self.assertEqual(result["label"], "دواخانه نمونه — کابل — دواخانه شبانه‌روزی")
+        self.assertEqual(result["data"]["province"], "کابل")
+        self.assertEqual(result["data"]["district"], "پغمان")
+        self.assertEqual(result["data"]["pharmacy_type"], "1")
+        self.assertEqual(result["data"]["grade"], "1")
+        self.assertEqual(result["data"]["technical_manager"], "مسئول نمونه")
+
+        details["pharmacy_type"] = "hospital_pharmacy"
+        result = entities.establishment_entity(establishment, "entity-id", details)
+        self.assertTrue(result["label"].endswith("دواخانه شفاخانه"))
 
 
 class EntityBindingTests(TestCase):
@@ -152,6 +179,21 @@ class EntitySyncTests(TestCase):
         update.assert_called_once()
         self.assertEqual(create.call_args.args[0], [])
 
+    @patch("apps.integrations.entities.create_entities", return_value=1)
+    @patch("apps.integrations.entities.download_entities", return_value={})
+    @patch("apps.integrations.entities.ensure_dataset", return_value="establishments")
+    def test_sync_reuses_existing_bindings_and_creates_only_missing_ones(
+        self, ensure, download, create
+    ):
+        other = Establishment.objects.create(name="Second pharmacy", kind=self.kind)
+        with patch("apps.integrations.entities.entity_binding", wraps=entities.entity_binding) as bind:
+            entities.sync_entities(project_id=1)
+
+        bind.assert_called_once_with(other, 1)
+        payloads = create.call_args.args[0]
+        self.assertEqual(len(payloads), 2)
+        self.assertIn(str(self.binding.entity_uuid), {payload["uuid"] for payload in payloads})
+
 
 @override_settings(
     COLLECTION_PROVIDER="odk",
@@ -193,3 +235,25 @@ class EntityDeploymentTests(TestCase):
         provider.return_value.deploy.assert_not_called()
         deployment = FormDeployment.objects.get(checklist=self.checklist)
         self.assertEqual(deployment.status, "failed")
+
+    @patch("apps.integrations.collection.sync_entities")
+    @patch("apps.integrations.collection.ensure_dataset", return_value="establishments")
+    @patch("apps.integrations.collection.provider")
+    def test_redeploying_the_only_published_form_reuses_its_entity_list(
+        self, provider, ensure, sync_entities
+    ):
+        FormDeployment.objects.create(
+            checklist=self.checklist,
+            project_id="1",
+            form_id=self.checklist.code,
+            status="deployed",
+            deployed_at=timezone.now(),
+            entity_list="establishments",
+        )
+
+        deploy_checklist(self.admin, self.checklist.pk)
+
+        sync_entities.assert_not_called()
+        self.assertEqual(provider.return_value.deploy.call_args.kwargs["dataset"], "establishments")
+        deployment = FormDeployment.objects.get(checklist=self.checklist)
+        self.assertLess(deployment.started_at, deployment.deployed_at)

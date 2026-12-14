@@ -23,6 +23,7 @@ import { SubmissionMedia } from "@/features/checklists/SubmissionMedia";
 import { useApiQuery } from "@/features/shared/api";
 import { errorMessage, type Page, type Submission } from "@/lib/api";
 import SubmissionComparisonCharts from "./SubmissionComparisonCharts";
+import { localizeSubmission } from "./translation";
 import {
   answerSignature,
   compareAnswers,
@@ -73,7 +74,7 @@ function ComparisonWorkspace({
   checklistId,
   initialSubmissions = [],
 }: ComparisonProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const sameForm = (submission: Submission) =>
     submission.establishment_id === establishmentId && submission.checklist_id === checklistId;
   const [selected, setSelected] = useState<Submission[]>(() =>
@@ -87,7 +88,10 @@ function ComparisonWorkspace({
     "/submissions/",
     { establishment_id: establishmentId, checklist_id: checklistId, page, page_size: 12 },
   );
-  const submissions = useMemo(() => orderSubmissions(selected), [selected]);
+  const submissions = useMemo(
+    () => orderSubmissions(selected).map((item) => localizeSubmission(item, i18n.language)),
+    [selected, i18n.language],
+  );
   const rows = useMemo(() => compareAnswers(submissions), [submissions]);
   const changedCount = rows.filter((row) => row.changed).length;
   const query = search.trim().toLocaleLowerCase();

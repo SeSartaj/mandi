@@ -1,11 +1,10 @@
+"""Helpers that turn raw collection submissions into displayable inspection data."""
+
 import mimetypes
 from io import BytesIO
 from pathlib import Path
 import re
 from zipfile import BadZipFile
-"""Helpers that turn raw collection submissions into displayable inspection data."""
-
-import re
 
 META_KEYS = {
     "_id",
@@ -41,6 +40,14 @@ META_KEYS = {
 
 SECTION_SCORE_PREFIXES = ("score_", "max_", "pct_", "title_", "order_")
 COMPUTED_KEYS = {"result_pct", "result_percent", "score_total", "max_total"}
+METADATA_LABELS = {
+    "inspection_date": {"en": "Inspection date", "fa": "تاریخ بازرسی", "ps": "د تفتیش نېټه"},
+    "inspection_location": {"en": "Inspection location", "fa": "محل بازرسی", "ps": "د تفتیش ځای"},
+}
+BOOLEAN_LABELS = {
+    True: {"en": "Yes", "fa": "بلی", "ps": "هو"},
+    False: {"en": "No", "fa": "نخیر", "ps": "نه"},
+}
 
 # Fallback section order for submissions that predate the ``title_``/``order_``
 # fields emitted by the generated AFDA checklists.
@@ -227,17 +234,17 @@ def form_schema(asset):
     }
 
 
-def form_schema_from_xlsform(checklist):
+def form_schema_from_xlsform(record):
     """Recover translated question metadata for deployments created before it was stored."""
-    if not checklist or not checklist.xlsform:
+    if not record or not record.xlsform:
         return {}
     from openpyxl import load_workbook
 
     from .xlsform import XlsFormError, _as_xlsx
 
     try:
-        with checklist.xlsform.open("rb") as source:
-            content, _ = _as_xlsx(Path(checklist.xlsform.name).name, source.read())
+        with record.xlsform.open("rb") as source:
+            content, _ = _as_xlsx(Path(record.xlsform.name).name, source.read())
         workbook = load_workbook(BytesIO(content), data_only=True, read_only=True)
     except (OSError, ValueError, BadZipFile, XlsFormError):
         return {}
@@ -377,11 +384,18 @@ def _humanize(key):
     return key.replace("_", " ").strip().capitalize()
 
 
-def extract_scores(data):
+def extract_scores(data, schema=None):
     """Pull the calculated section indices out of a submission."""
     data = normalize(data)
     keys = [key for key in data if key.startswith("score_") and key != "score_total"]
     keys.sort(key=lambda key: (_section_rank(key[len("score_") :], data), key))
+    schema = schema or {}
+    group_translations = schema.get("group_translations") or {}
+    section_labels = {
+        label: group_translations[name]
+        for name, label in (schema.get("groups") or {}).items()
+        if label and name in group_translations
+    }
 
     sections = []
     for key in keys:
@@ -394,7 +408,7 @@ def extract_scores(data):
         percent = _as_float(data.get(f"pct_{suffix}"))
         if percent is None and maximum:
             percent = round(100 * score / maximum, 1)
-        label = (
+        label = str(
             data.get(f"title_{suffix}")
             or data.get(f"label_{suffix}")
             or SECTION_LABEL_HINT.get(suffix)
@@ -403,10 +417,11 @@ def extract_scores(data):
         sections.append(
             {
                 "key": suffix,
-                "label": str(label),
+                "label": label,
                 "score": score,
                 "max": maximum,
                 "percent": percent,
+                **({"label_translations": section_labels[label]} if label in section_labels else {}),
             }
         )
 
@@ -418,11 +433,11 @@ def extract_scores(data):
     }
 
 
-def _display_value(name, value, schema):
+def _display_value(name, value, schema, language=None):
     if value is None or value == "":
         return "—"
     if isinstance(value, bool):
-        return "بلی" if value else "نخیر"
+        return BOOLEAN_LABELS[value].get(language, BOOLEAN_LABELS[value]["fa"])
     node_type = (schema.get("types") or {}).get(name, "")
     if node_type == "geopoint":
         if isinstance(value, list) and len(value) >= 2:
@@ -433,9 +448,17 @@ def _display_value(name, value, schema):
     if node_type == "time" and isinstance(value, str):
         return value.split(".")[0][:5]
     choices = (schema.get("choices") or {}).get(name) or {}
-    if choices:
-        parts = str(value).split(" ")
-        mapped = [choices.get(part, part) for part in parts]
+    translations = (schema.get("choice_translations") or {}).get(name, {}) if language else {}
+    if choices or translations:
+        if isinstance(value, list):
+            parts = value
+        else:
+            code = str(value)
+            parts = [code] if code in choices or code in translations else code.split()
+        mapped = [
+            translations.get(str(part), {}).get(language) or choices.get(str(part)) or str(part)
+            for part in parts
+        ]
         return "، ".join(mapped)
     if isinstance(value, dict):
         return ", ".join(f"{key}: {item}" for key, item in value.items())
@@ -444,15 +467,26 @@ def _display_value(name, value, schema):
     return str(value)
 
 
+def _translated_display(name, value, schema):
+    if isinstance(value, bool):
+        return BOOLEAN_LABELS[value]
+    translations = (schema.get("choice_translations") or {}).get(name) or {}
+    languages = {language for labels in translations.values() for language in labels}
+    return {language: _display_value(name, value, schema, language) for language in languages}
+
+
 def submission_answers(data, schema):
     """Return the answered questions as labelled rows with type and media."""
     raw = data or {}
     data = normalize(raw)
     schema = schema or {}
     labels = schema.get("labels") or {}
+    translations = schema.get("label_translations") or {}
     types = schema.get("types") or {}
     paths = schema.get("paths") or {}
     groups = schema.get("groups") or {}
+    group_translations = schema.get("group_translations") or {}
+    recorded_paths = {leaf_name(path): path for path in raw}
     attachments = submission_attachments(raw)
     form_order = schema.get("order") or list(labels)
     ordered = [name for name in form_order if name in data]
@@ -469,15 +503,19 @@ def submission_answers(data, schema):
         value = data.get(name)
         if value in (None, "", [], {}):
             continue
-        group = groups.get(group_name(paths.get(name, "")))
+        group = group_name(paths.get(name) or recorded_paths.get(name, ""))
+        label_translations = {**METADATA_LABELS.get(name, {}), **translations.get(name, {})}
         answers.append(
             {
                 "name": name,
                 "label": labels.get(name) or _humanize(name),
+                "label_translations": label_translations,
                 "value": value,
                 "display": _display_value(name, value, schema),
+                "display_translations": _translated_display(name, value, schema),
                 "type": types.get(name, ""),
-                "group": group or "",
+                "group": groups.get(group) or "",
+                "group_translations": group_translations.get(group, {}),
                 "media": _answer_media(value, attachments),
             }
         )
@@ -512,7 +550,8 @@ def matches_answer_filters(data, schema, filters):
         choices = str(value) if not isinstance(value, (dict, list)) else " ".join(
             str(item) for item in (value or [])
         )
-        haystack = " ".join(part for part in (choices, display) if part)
+        translated = _translated_display(name, value, schema)
+        haystack = " ".join(part for part in (choices, display, *translated.values()) if part)
         if needle.casefold() not in haystack.casefold():
             return False
     return True
