@@ -122,6 +122,31 @@
         border: 1px solid #f4c4be; border-radius: 14px;
         padding: 12px 14px; margin-bottom: 14px;
       }
+      .outbox-card { display: flex; flex-direction: column; gap: 10px; }
+      .outbox-list { display: grid; gap: 10px; }
+      .outbox-group-title {
+        font-size: 12px; font-weight: 750; color: var(--muted);
+        text-transform: uppercase; letter-spacing: 0.03em; margin-top: 2px;
+      }
+      .outbox-item {
+        border: 1px solid var(--line); border-radius: 13px; padding: 10px 11px;
+        background: #fbfdfc; display: flex; flex-direction: column; gap: 7px;
+      }
+      .outbox-item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+      .outbox-item-name { font-size: 14px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+      .outbox-item-meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+      .outbox-item-error { color: var(--error-ink); font-size: 12px; overflow-wrap: anywhere; }
+      .outbox-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+      .outbox-btn {
+        border: 1px solid var(--brand); background: #fff; color: var(--brand);
+        border-radius: 10px; padding: 7px 11px; min-height: 36px;
+        font-size: 12.5px; font-weight: 700; cursor: pointer; text-decoration: none;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      .outbox-btn.primary { background: var(--brand); color: #fff; }
+      .outbox-btn.danger { border-color: #e4b9b3; color: var(--error-ink); }
+      .outbox-btn:disabled { opacity: 0.6; cursor: default; }
+      .draft-flag { margin-inline-start: 6px; }
       .forms-list { display: grid; gap: 11px; }
       .form-card {
         background: var(--card);
@@ -236,6 +261,17 @@
           </div>
         </section>
 
+        <section id="outbox-card" class="sync-card outbox-card" hidden>
+          <div class="sync-row">
+            <div class="sync-copy">
+              <strong id="outbox-title" class="sync-title"></strong>
+              <span id="outbox-detail" class="sync-detail"></span>
+            </div>
+            <button id="flush-btn" class="primary-btn" type="button" hidden></button>
+          </div>
+          <div id="outbox-list" class="outbox-list"></div>
+        </section>
+
         <div id="error-box" class="error-box" hidden></div>
         <div id="forms-list" class="forms-list" aria-live="polite"></div>
         <div id="empty" class="empty" hidden></div>
@@ -251,13 +287,14 @@
     </div>
     <div id="toast" class="toast" role="status" hidden></div>
 
+    <script src="/wf-drafts.js"></script>
     <script>
       (function () {
         'use strict';
 
         var CACHE_NAME = 'mandi-webforms-v2';
         var PORTAL_DATA_PREFIX = 'mandi-portal-data:';
-        var STATIC_MANIFEST_KEY = 'mandi-portal-static-v1';
+        var STATIC_MANIFEST_KEY = 'mandi-portal-static-v2';
         var TOKEN = '';
         var parts = location.pathname.split('/').filter(Boolean);
         if (parts.length >= 3 && parts[0] === 'f' && parts[1] === 'collect') {
@@ -291,7 +328,24 @@
             progress: 'Preparing {done} of {total}…',
             allReady: 'All ready',
             partlyReady: '{ready} of {total} ready for offline use',
-            statusNeeds: 'Open this form once while online to cache it for offline use.'
+            statusNeeds: 'Open this form once while online to cache it for offline use.',
+            outboxTitle: 'Drafts and ready to send',
+            readyGroup: 'Ready to send',
+            draftGroup: 'Drafts',
+            queuedGroup: 'Waiting to send',
+            waitingDetail: 'Will send automatically when connected.',
+            sendNow: 'Send now',
+            continueDraft: 'Continue',
+            deleteDraft: 'Delete',
+            deleteConfirm: 'Delete this draft?',
+            draftBadge: 'Draft saved',
+            deletedToast: 'Draft deleted.',
+            updatedLabel: 'Updated {time}',
+            sendFailed: 'Could not send. Try again.',
+            sent: 'Form sent.',
+            queued: 'Saved — will send when connected.',
+            flush: 'Check connection',
+            queuedCount: '{count} waiting to send'
           },
           fa: {
             title: 'فورم‌های من',
@@ -319,7 +373,24 @@
             progress: 'آماده‌سازی {done} از {total}…',
             allReady: 'همه آماده است',
             partlyReady: '{ready} از {total} فورم برای آفلاین آماده است',
-            statusNeeds: 'این فورم را یک بار در حالت آنلاین باز کنید تا برای آفلاین ذخیره شود.'
+            statusNeeds: 'این فورم را یک بار در حالت آنلاین باز کنید تا برای آفلاین ذخیره شود.',
+            outboxTitle: 'پیش‌نویس‌ها و آماده ارسال',
+            readyGroup: 'آماده ارسال',
+            draftGroup: 'پیش‌نویس‌ها',
+            queuedGroup: 'در انتظار ارسال',
+            waitingDetail: 'با برگشت اتصال به صورت خودکار ارسال می‌شود.',
+            sendNow: 'ارسال',
+            continueDraft: 'ادامه',
+            deleteDraft: 'حذف',
+            deleteConfirm: 'این پیش‌نویس حذف شود؟',
+            draftBadge: 'پیش‌نویس ذخیره شد',
+            deletedToast: 'پیش‌نویس حذف شد.',
+            updatedLabel: 'به‌روزرسانی {time}',
+            sendFailed: 'ارسال ممکن نشد. دوباره تلاش کنید.',
+            sent: 'فورم ارسال شد.',
+            queued: 'ذخیره شد — با برگشت اتصال ارسال می‌شود.',
+            flush: 'بررسی اتصال',
+            queuedCount: '{count} در انتظار ارسال'
           },
           ps: {
             title: 'زما فورمې',
@@ -347,7 +418,24 @@
             progress: 'چمتو کېږي {done} له {total}…',
             allReady: 'ټول چمتو',
             partlyReady: '{ready} له {total} فورمو آفلاین چمتو دي',
-            statusNeeds: 'دې فورمې ته د آفلاین کار لپاره یو ځل آنلاین خلاص کړئ.'
+            statusNeeds: 'دې فورمې ته د آفلاین کار لپاره یو ځل آنلاین خلاص کړئ.',
+            outboxTitle: 'ډرافونه او د لېږلو چمتو',
+            readyGroup: 'د لېږلو چمتو',
+            draftGroup: 'ډرافونه',
+            queuedGroup: 'د لېږلو په تمه',
+            waitingDetail: 'د اتصال په راتلو سره به اتومات ولېږل شي.',
+            sendNow: 'لېږل',
+            continueDraft: 'دوام',
+            deleteDraft: 'ړنګول',
+            deleteConfirm: 'دا ډراف ړنګ شي؟',
+            draftBadge: 'ډراف خوندي شو',
+            deletedToast: 'ډراف ړنګ شو.',
+            updatedLabel: 'تازه شو {time}',
+            sendFailed: 'لېږل نشو. بیا هڅه وکړئ.',
+            sent: 'فورمه ولېږل شوه.',
+            queued: 'خوندي شوه — د اتصال په راتلو سره به ولېږل شي.',
+            flush: 'اتصال وګورئ',
+            queuedCount: '{count} د لېږلو په تمه'
           }
         };
 
@@ -383,7 +471,10 @@
           formStates: new Map(),
           formEls: new Map(),
           staticUrls: [],
-          allReady: false
+          allReady: false,
+          drafts: [],
+          queued: [],
+          outboxSig: ''
         };
 
         var els = {
@@ -399,6 +490,11 @@
           prefetchBtn: document.getElementById('prefetch-btn'),
           progressWrap: document.getElementById('progress-wrap'),
           progressBar: document.getElementById('progress-bar'),
+          outboxCard: document.getElementById('outbox-card'),
+          outboxTitle: document.getElementById('outbox-title'),
+          outboxDetail: document.getElementById('outbox-detail'),
+          outboxList: document.getElementById('outbox-list'),
+          flushBtn: document.getElementById('flush-btn'),
           errorBox: document.getElementById('error-box'),
           formsList: document.getElementById('forms-list'),
           empty: document.getElementById('empty'),
@@ -642,6 +738,8 @@
         function createFormCard(form, index) {
           var card = document.createElement('article');
           card.className = 'form-card';
+          card.dataset.projectId = String(form.project_id || '');
+          card.dataset.xmlFormId = String(form.form_id || '');
 
           var head = document.createElement('div');
           head.className = 'form-head';
@@ -686,7 +784,7 @@
           open.textContent = t('open');
           if (form.url) {
             open.href = form.url;
-            open.addEventListener('click', function () {
+            open.addEventListener('click', function (event) {
               try {
                 sessionStorage.setItem('mandi-portal-url', location.pathname + location.search);
               } catch (e) {}
@@ -705,7 +803,12 @@
           foot.appendChild(open);
           card.appendChild(foot);
 
-          state.formEls.set(form.url || ('no-url-' + index), { card: card, badge: badge });
+          state.formEls.set(form.url || ('no-url-' + index), {
+            card: card,
+            badge: badge,
+            meta: meta,
+            form: form
+          });
           return card;
         }
 
@@ -738,6 +841,7 @@
             els.formsList.appendChild(createFormCard(form, index));
           });
           updateSyncUi();
+          updateFormDraftFlags();
           refreshStatuses();
         }
 
@@ -794,6 +898,223 @@
           } else {
             els.syncCard.hidden = true;
           }
+        }
+
+        function formatDraftTime(timestamp) {
+          if (!timestamp) return '';
+          try {
+            return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          } catch (e) {
+            return '';
+          }
+        }
+
+        function findDraftForm(draft) {
+          var forms = (state.data && Array.isArray(state.data.forms)) ? state.data.forms : [];
+          for (var i = 0; i < forms.length; i += 1) {
+            if (String(forms[i].project_id) === String(draft.projectId) &&
+                String(forms[i].form_id) === String(draft.xmlFormId)) {
+              return forms[i];
+            }
+          }
+          return null;
+        }
+
+        function updateFormDraftFlags() {
+          state.formEls.forEach(function (entry) {
+            if (!entry || !entry.meta || !entry.form) return;
+            var existing = entry.meta.querySelector('.draft-flag');
+            var hasDraft = state.drafts.some(function (draft) {
+              return String(draft.projectId) === String(entry.form.project_id) &&
+                String(draft.xmlFormId) === String(entry.form.form_id);
+            });
+            if (hasDraft && !existing) {
+              var flag = document.createElement('span');
+              flag.className = 'badge ready draft-flag';
+              flag.textContent = t('draftBadge');
+              entry.meta.appendChild(flag);
+            } else if (!hasDraft && existing) {
+              existing.remove();
+            }
+          });
+        }
+
+        function makeOutboxButton(label, className, handler) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'outbox-btn' + (className ? ' ' + className : '');
+          button.textContent = label;
+          button.addEventListener('click', handler);
+          return button;
+        }
+
+        function buildDraftItem(draft) {
+          var item = document.createElement('article');
+          item.className = 'outbox-item';
+          var top = document.createElement('div');
+          top.className = 'outbox-item-top';
+          var name = document.createElement('div');
+          name.className = 'outbox-item-name';
+          name.textContent = draft.formName || 'Form';
+          top.appendChild(name);
+          var badge = document.createElement('span');
+          var isReady = draft.status === 'ready';
+          badge.className = 'badge ' + (isReady ? 'ready' : 'needs');
+          badge.textContent = isReady ? t('readyGroup') : t('draftGroup');
+          top.appendChild(badge);
+          item.appendChild(top);
+
+          if (draft.updatedAt) {
+            var updated = document.createElement('div');
+            updated.className = 'outbox-item-meta';
+            updated.textContent = t('updatedLabel', { time: formatDraftTime(draft.updatedAt) });
+            item.appendChild(updated);
+          }
+          if (draft.lastError) {
+            var error = document.createElement('div');
+            error.className = 'outbox-item-error';
+            error.textContent = draft.lastError;
+            item.appendChild(error);
+          }
+
+          var actions = document.createElement('div');
+          actions.className = 'outbox-actions';
+          var form = findDraftForm(draft);
+          var baseUrl = draft.formUrl || (form && form.url) || '';
+          if (baseUrl) {
+            try {
+              var urlObj = new URL(baseUrl, location.origin);
+              urlObj.hash = 'mandi-draft=' + encodeURIComponent(draft.id);
+              var continueLink = document.createElement('a');
+              continueLink.className = 'outbox-btn';
+              continueLink.href = urlObj.href;
+              continueLink.textContent = t('continueDraft');
+              continueLink.addEventListener('click', function () {
+                try {
+                  sessionStorage.setItem('mandi-portal-url', location.pathname + location.search);
+                } catch (e) {}
+              });
+              actions.appendChild(continueLink);
+            } catch (e) {}
+          }
+          if (draft.status === 'ready') {
+            actions.appendChild(makeOutboxButton(t('sendNow'), 'primary', function (event) {
+              portalSendDraft(draft, event.currentTarget);
+            }));
+          }
+          actions.appendChild(makeOutboxButton(t('deleteDraft'), 'danger', function () {
+            portalDeleteDraft(draft);
+          }));
+          item.appendChild(actions);
+          return item;
+        }
+
+        function buildQueuedItem(entry) {
+          var item = document.createElement('article');
+          item.className = 'outbox-item';
+          var top = document.createElement('div');
+          top.className = 'outbox-item-top';
+          var name = document.createElement('div');
+          name.className = 'outbox-item-name';
+          var form = findDraftForm(entry);
+          name.textContent = form ? form.checklist_name : (t('queuedGroup') + ' — ' + entry.xmlFormId);
+          top.appendChild(name);
+          var badge = document.createElement('span');
+          badge.className = 'badge needs';
+          badge.textContent = t('queuedGroup');
+          top.appendChild(badge);
+          item.appendChild(top);
+          var detail = document.createElement('div');
+          detail.className = 'outbox-item-meta';
+          detail.textContent = t('waitingDetail') +
+            (entry.createdAt ? ' · ' + formatDraftTime(entry.createdAt) : '');
+          item.appendChild(detail);
+          if (entry.lastError) {
+            var error = document.createElement('div');
+            error.className = 'outbox-item-error';
+            error.textContent = entry.lastError;
+            item.appendChild(error);
+          }
+          return item;
+        }
+
+        function renderOutbox() {
+          var drafts = Array.isArray(state.drafts) ? state.drafts : [];
+          var queued = Array.isArray(state.queued) ? state.queued : [];
+          if (!drafts.length && !queued.length) {
+            els.outboxCard.hidden = true;
+            els.outboxList.textContent = '';
+            return;
+          }
+          els.outboxCard.hidden = false;
+          els.outboxTitle.textContent = t('outboxTitle');
+          els.outboxDetail.textContent = queued.length ? t('queuedCount', { count: queued.length }) : '';
+          els.flushBtn.hidden = !queued.length;
+          els.flushBtn.textContent = t('flush');
+          els.flushBtn.disabled = false;
+          els.outboxList.textContent = '';
+
+          var readyDrafts = drafts.filter(function (draft) { return draft.status === 'ready'; });
+          var inProgress = drafts.filter(function (draft) { return draft.status !== 'ready'; });
+
+          function addGroup(title, items, builder) {
+            if (!items.length) return;
+            var heading = document.createElement('div');
+            heading.className = 'outbox-group-title';
+            heading.textContent = title;
+            els.outboxList.appendChild(heading);
+            items.forEach(function (item) {
+              els.outboxList.appendChild(builder(item));
+            });
+          }
+          addGroup(t('readyGroup'), readyDrafts, buildDraftItem);
+          addGroup(t('queuedGroup'), queued, buildQueuedItem);
+          addGroup(t('draftGroup'), inProgress, buildDraftItem);
+        }
+
+        async function refreshOutbox() {
+          if (!window.MandiDrafts) return;
+          try {
+            state.drafts = await window.MandiDrafts.listDrafts(TOKEN);
+            state.queued = await window.MandiDrafts.listQueued();
+          } catch (e) {
+            state.drafts = [];
+            state.queued = [];
+          }
+          var sig = JSON.stringify({
+            drafts: state.drafts.map(function (draft) {
+              return [draft.id, draft.updatedAt, draft.status, draft.lastError, draft.formName];
+            }),
+            queued: state.queued.map(function (entry) {
+              return [entry.id, entry.attempts, entry.lastError, entry.createdAt];
+            })
+          });
+          if (sig !== state.outboxSig) {
+            state.outboxSig = sig;
+            renderOutbox();
+          }
+          updateFormDraftFlags();
+        }
+
+        async function portalSendDraft(draft, button) {
+          if (!window.MandiDrafts) return;
+          if (button) button.disabled = true;
+          try {
+            var result = await window.MandiDrafts.sendDraft(draft);
+            toast(result && result.queued ? t('queued') : t('sent'));
+          } catch (err) {
+            toast(t('sendFailed') + (err && err.message ? ': ' + err.message : ''));
+          }
+          await refreshOutbox();
+        }
+
+        async function portalDeleteDraft(draft) {
+          if (!window.MandiDrafts) return;
+          if (!window.confirm(t('deleteConfirm'))) return;
+          await window.MandiDrafts.deleteDraft(draft.id);
+          window.MandiDrafts.notifyChanged();
+          toast(t('deletedToast'));
+          await refreshOutbox();
         }
 
         async function readCachedAttachments(form, projectId, xmlFormId) {
@@ -874,6 +1195,8 @@
               path.indexOf('/assets/') === 0 ||
               path.indexOf('/f/icon-') === 0 ||
               path === '/wf-init-check.js' ||
+              path === '/wf-drafts.js' ||
+              path === '/wf-form-actions.js' ||
               path === '/client-config.json' ||
               path === '/site.webmanifest' ||
               path === '/favicon.ico' ||
@@ -886,6 +1209,8 @@
 
           [
             '/wf-init-check.js',
+            '/wf-drafts.js',
+            '/wf-form-actions.js',
             '/client-config.json',
             '/favicon.ico',
             '/favicon-16x16.png',
@@ -1067,6 +1392,7 @@
             return;
           }
           updateData(data);
+          refreshOutbox();
           await refreshStatuses();
           var connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
           var saveData = connection && connection.saveData;
@@ -1084,21 +1410,47 @@
           els.loading.hidden = false;
           boot();
         });
+        els.flushBtn.addEventListener('click', function () {
+          if (!window.MandiDrafts) return;
+          els.flushBtn.disabled = true;
+          window.MandiDrafts.requestFlush();
+          setTimeout(function () {
+            els.flushBtn.disabled = false;
+            refreshOutbox();
+          }, 1200);
+        });
 
         window.addEventListener('online', function () {
           updateNetworkUi();
           refreshStatuses().then(function () { prefetchAll(false); });
+          refreshOutbox();
+          if (window.MandiDrafts) window.MandiDrafts.requestFlush();
         });
         window.addEventListener('offline', function () {
           updateNetworkUi();
           refreshStatuses();
+          refreshOutbox();
         });
         document.addEventListener('visibilitychange', function () {
           if (document.visibilityState === 'visible') {
             updateNetworkUi();
             refreshStatuses();
+            refreshOutbox();
           }
         });
+        try {
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('message', function (event) {
+              if (event.data && event.data.type === 'QUEUE_UPDATED') refreshOutbox();
+            });
+          }
+        } catch (e) {}
+        if (window.MandiDrafts) {
+          window.MandiDrafts.subscribe(function () { refreshOutbox(); });
+        }
+        setInterval(function () {
+          if (document.visibilityState === 'visible') refreshOutbox();
+        }, 5000);
 
         var deferredPrompt = null;
         window.addEventListener('beforeinstallprompt', function (event) {

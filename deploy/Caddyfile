@@ -29,6 +29,18 @@
 		rewrite * /wf-init-check.js
 		file_server
 	}
+	handle /wf-drafts.js {
+		header Cache-Control "no-cache"
+		root * /etc/caddy/webforms-pwa
+		rewrite * /drafts.js
+		file_server
+	}
+	handle /wf-form-actions.js {
+		header Cache-Control "no-cache"
+		root * /etc/caddy/webforms-pwa
+		rewrite * /form-actions.js
+		file_server
+	}
 	@mandi_webform_icons path /favicon.ico /favicon-16x16.png /favicon-32x32.png /apple-touch-icon.png
 	handle @mandi_webform_icons {
 		reverse_proxy central-web:80 {

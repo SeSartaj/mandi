@@ -239,6 +239,8 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
                   path.indexOf('/api/v1/web-form-portal/') === 0 ||
                   path.indexOf('/f/') === 0 ||
                   path === '/wf-init-check.js' ||
+                  path === '/wf-drafts.js' ||
+                  path === '/wf-form-actions.js' ||
                   path === '/client-config.json' ||
                   path === '/site.webmanifest' ||
                   path === '/apple-touch-icon.png' ||
@@ -281,9 +283,34 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
       });
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', registerOfflineSupport);
-  } else {
+  function loadFormEnhancements() {
+    if (location.pathname.indexOf('/f/') !== 0) return;
+    if (location.pathname.indexOf('/f/collect/') === 0) return;
+    function loadScript(src, next) {
+      if (document.querySelector('script[data-mandi-src="' + src + '"]')) {
+        if (next) next();
+        return;
+      }
+      var script = document.createElement('script');
+      script.src = src;
+      script.setAttribute('data-mandi-src', src);
+      script.async = false;
+      if (next) script.onload = next;
+      (document.head || document.documentElement).appendChild(script);
+    }
+    loadScript('/wf-drafts.js', function () {
+      loadScript('/wf-form-actions.js');
+    });
+  }
+
+  function start() {
+    loadFormEnhancements();
     registerOfflineSupport();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
   }
 })();

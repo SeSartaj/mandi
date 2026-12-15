@@ -8,6 +8,8 @@ const SUBMISSION_PATH = /^\/v1\/projects\/\d+\/forms\/[^/]+\/(?:draft\/)?submiss
 
 const UNVERSIONED_PATHS = new Set([
   '/wf-init-check.js',
+  '/wf-drafts.js',
+  '/wf-form-actions.js',
   '/client-config.json',
   '/site.webmanifest',
   '/apple-touch-icon.png',
