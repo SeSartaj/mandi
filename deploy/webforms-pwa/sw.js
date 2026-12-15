@@ -1,6 +1,10 @@
-const CACHE_NAME = 'mandi-webforms-v1';
+const CACHE_NAME = 'mandi-webforms-v2';
 const CACHE_PREFIX = 'mandi-webforms-';
 const MAX_CACHE_ENTRIES = 180;
+const QUEUE_DB = 'mandi-webforms-queue';
+const QUEUE_STORE = 'submissions';
+const SYNC_TAG = 'mandi-submit-queue';
+const SUBMISSION_PATH = /^\/v1\/projects\/\d+\/forms\/[^/]+\/(?:draft\/)?submissions(?:\/[^/]+\/attachments\/[^/]+)?\/?$/;
 
 const UNVERSIONED_PATHS = new Set([
   '/wf-init-check.js',
@@ -27,6 +31,16 @@ function isImmutableAsset(url) {
   return (
     url.pathname.startsWith('/assets/') || url.pathname.startsWith('/f/icon-')
   );
+}
+
+function isSubmissionRequest(request) {
+  if (request.method !== 'POST') return false;
+  try {
+    const url = new URL(request.url);
+    return url.origin === self.location.origin && SUBMISSION_PATH.test(url.pathname);
+  } catch (error) {
+    return false;
+  }
 }
 
 async function trimCache(cache) {
@@ -91,6 +105,261 @@ async function networkFirst(request) {
   }
 }
 
+function openQueueDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(QUEUE_DB, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(QUEUE_STORE)) {
+        db.createObjectStore(QUEUE_STORE, { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function transactionDone(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function queueList() {
+  const db = await openQueueDb();
+  try {
+    const tx = db.transaction(QUEUE_STORE, 'readonly');
+    const request = tx.objectStore(QUEUE_STORE).getAll();
+    const items = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return items.sort((a, b) => (a.id || 0) - (b.id || 0));
+  } finally {
+    db.close();
+  }
+}
+
+async function queueAdd(item) {
+  const db = await openQueueDb();
+  try {
+    const tx = db.transaction(QUEUE_STORE, 'readwrite');
+    tx.objectStore(QUEUE_STORE).add(item);
+    await transactionDone(tx);
+  } finally {
+    db.close();
+  }
+}
+
+async function queueUpdate(item) {
+  const db = await openQueueDb();
+  try {
+    const tx = db.transaction(QUEUE_STORE, 'readwrite');
+    tx.objectStore(QUEUE_STORE).put(item);
+    await transactionDone(tx);
+  } finally {
+    db.close();
+  }
+}
+
+async function queueDelete(id) {
+  const db = await openQueueDb();
+  try {
+    const tx = db.transaction(QUEUE_STORE, 'readwrite');
+    tx.objectStore(QUEUE_STORE).delete(id);
+    await transactionDone(tx);
+  } finally {
+    db.close();
+  }
+}
+
+function decodePathValue(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch (error) {
+    return value;
+  }
+}
+
+function submissionInfo(request, body) {
+  try {
+    const url = new URL(request.url);
+    const attachment = url.pathname.match(
+      /^\/v1\/projects\/(\d+)\/forms\/([^/]+)\/(?:draft\/)?submissions\/([^/]+)\/attachments\/[^/]+\/?$/,
+    );
+    if (attachment) {
+      return {
+        kind: 'attachment',
+        submissionKey: `p${attachment[1]}:f${decodePathValue(attachment[2])}:s${decodePathValue(attachment[3])}`,
+      };
+    }
+    const primary = url.pathname.match(
+      /^\/v1\/projects\/(\d+)\/forms\/([^/]+)\/(?:draft\/)?submissions\/?$/,
+    );
+    if (primary) {
+      let text = '';
+      try {
+        text = new TextDecoder().decode(body);
+      } catch (error) {
+        // Non-XML body; fall back to per-request key.
+      }
+      let instanceId = '';
+      const xmlMatch = text.match(
+        /<(?:[A-Za-z0-9_.-]+:)?instanceID[^>]*>([^<]+)<\/(?:[A-Za-z0-9_.-]+:)?instanceID>/i,
+      );
+      if (xmlMatch) instanceId = xmlMatch[1].trim();
+      if (!instanceId) {
+        const attrMatch = text.match(/\binstanceID\s*=\s*["']([^"']+)["']/i);
+        if (attrMatch) instanceId = attrMatch[1].trim();
+      }
+      return {
+        kind: 'primary',
+        submissionKey: instanceId
+          ? `p${primary[1]}:f${decodePathValue(primary[2])}:s${instanceId}`
+          : `${request.url}#${Date.now()}`,
+      };
+    }
+  } catch (error) {
+    // Fall through to unique key.
+  }
+  return { kind: 'unknown', submissionKey: `${request.url}#${Date.now()}` };
+}
+
+async function queueRequest(request) {
+  const body = await request.arrayBuffer();
+  const headers = {};
+  request.headers.forEach((value, key) => {
+    const lower = key.toLowerCase();
+    if (
+      lower === 'cookie' ||
+      lower === 'content-length' ||
+      lower === 'host' ||
+      lower === 'connection'
+    ) {
+      return;
+    }
+    headers[key] = value;
+  });
+  const info = submissionInfo(request, body);
+  await queueAdd({
+    url: request.url,
+    method: request.method || 'POST',
+    headers,
+    body,
+    kind: info.kind,
+    submissionKey: info.submissionKey,
+    createdAt: Date.now(),
+    attempts: 0,
+    lastError: '',
+  });
+}
+
+function syntheticQueuedResponse() {
+  return new Response('{}', {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Mandi-Offline-Queued': 'true',
+    },
+  });
+}
+
+async function requestBackgroundSync() {
+  try {
+    if (self.registration && self.registration.sync) {
+      await self.registration.sync.register(SYNC_TAG);
+    }
+  } catch (error) {
+    // Background Sync is optional; page triggers flush on reconnect.
+  }
+}
+
+async function notifyClients(type) {
+  try {
+    const clients = await self.clients.matchAll({
+      type: 'window',
+      includeUncontrolled: true,
+    });
+    for (const client of clients) client.postMessage({ type });
+  } catch (error) {
+    // No controlled clients.
+  }
+}
+
+async function handleSubmissionRequest(request) {
+  const queuedCopy = request.clone();
+  if (self.navigator.onLine === false) {
+    try {
+      await queueRequest(queuedCopy);
+      await requestBackgroundSync();
+      await notifyClients('QUEUE_UPDATED');
+      return syntheticQueuedResponse();
+    } catch (error) {
+      return new Response(
+        JSON.stringify({ code: 503, message: 'Could not save this form offline.' }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+  }
+  try {
+    return await fetch(request);
+  } catch (error) {
+    try {
+      await queueRequest(queuedCopy);
+      await requestBackgroundSync();
+      await notifyClients('QUEUE_UPDATED');
+      return syntheticQueuedResponse();
+    } catch (queueError) {
+      return new Response(
+        JSON.stringify({ code: 503, message: 'Could not save this form offline.' }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+  }
+}
+
+let flushing = false;
+
+async function flushQueue() {
+  if (flushing || self.navigator.onLine === false) return;
+  flushing = true;
+  try {
+    const items = await queueList();
+    for (const item of items) {
+      let response;
+      try {
+        response = await fetch(item.url, {
+          method: item.method || 'POST',
+          headers: item.headers || {},
+          body: item.body,
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+      } catch (error) {
+        item.attempts = (item.attempts || 0) + 1;
+        item.lastError = String(error);
+        await queueUpdate(item);
+        break;
+      }
+      if (response.ok || response.status === 409) {
+        await queueDelete(item.id);
+        continue;
+      }
+      item.attempts = (item.attempts || 0) + 1;
+      item.lastError = 'HTTP ' + response.status;
+      await queueUpdate(item);
+      break;
+    }
+  } catch (error) {
+    // Queue storage or network failure; retry on the next trigger.
+  } finally {
+    flushing = false;
+    await notifyClients('QUEUE_UPDATED');
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -105,14 +374,27 @@ self.addEventListener('activate', (event) => {
           .map((key) => caches.delete(key)),
       );
       await self.clients.claim();
+      await flushQueue();
     })(),
   );
+});
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === SYNC_TAG) event.waitUntil(flushQueue());
+});
+
+self.addEventListener('online', () => {
+  flushQueue();
 });
 
 self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+    return;
+  }
+  if (data.type === 'FLUSH_QUEUE') {
+    event.waitUntil(flushQueue());
     return;
   }
   if (data.type !== 'CACHE_URLS' || !Array.isArray(data.urls)) return;
@@ -134,12 +416,17 @@ self.addEventListener('message', (event) => {
         }
       }
       await trimCache(cache);
+      await flushQueue();
     })(),
   );
 });
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
+  if (isSubmissionRequest(request)) {
+    event.respondWith(handleSubmissionRequest(request));
+    return;
+  }
   if (request.method !== 'GET') return;
   if (request.headers.has('range')) return;
 
@@ -151,6 +438,9 @@ self.addEventListener('fetch', (event) => {
   }
   if (!isCacheableUrl(url)) return;
 
+  if (request.mode === 'navigate' && self.navigator.onLine !== false) {
+    event.waitUntil(flushQueue());
+  }
   if (isImmutableAsset(url)) {
     event.respondWith(cacheFirst(request));
     return;

@@ -127,6 +127,12 @@ exit 0
         self.assertIn("CACHE_URLS", worker)
         self.assertIn("'/v1/'", worker)
         self.assertIn("offlineNavigationResponse", worker)
+        self.assertIn("mandi-webforms-queue", worker)
+        self.assertIn("SUBMISSION_PATH", worker)
+        self.assertIn("handleSubmissionRequest", worker)
+        self.assertIn("flushQueue", worker)
+        self.assertIn("FLUSH_QUEUE", script)
+        self.assertIn("mandi-offline-queue", script)
 
     def test_setup_generates_secrets_once_and_never_executes_dotenv(self):
         path = self.root / ".env"

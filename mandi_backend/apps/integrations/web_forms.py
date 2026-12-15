@@ -23,7 +23,9 @@ def public_link_url(link):
     if not base or not link or not link.token or not link.enketo_id:
         return None
     encoded_id = quote(str(link.enketo_id), safe="")
-    return f"{base}/f/{encoded_id}?st={link.token}"
+    # The /offline action keeps the public link multi-submission: after a
+    # successful submit the collector can start the next form immediately.
+    return f"{base}/f/{encoded_id}/offline?st={link.token}"
 
 
 def link_entry(deployment, link=None):

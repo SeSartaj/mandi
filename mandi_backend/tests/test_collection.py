@@ -641,7 +641,7 @@ class WebFormLinkTests(TestCase):
         self.assertEqual(entry["link_id"], "55")
         self.assertEqual(entry["project_id"], 1)
         self.assertEqual(
-            entry["url"], "https://inspection.test/f/enketo123?st=tok$en"
+            entry["url"], "https://inspection.test/f/enketo123/offline?st=tok$en"
         )
         self.assertTrue(entry["qr"].startswith("data:image/png;base64,"))
         adapter.create_public_link.assert_called_once_with(
@@ -740,7 +740,7 @@ class WebFormLinkTests(TestCase):
         self.assertEqual(response.data[0]["link_id"], "56")
         self.assertEqual(
             response.data[0]["url"],
-            "https://inspection.test/f/enketo123?st=new-token",
+            "https://inspection.test/f/enketo123/offline?st=new-token",
         )
         self.assertFalse(WebFormLink.objects.get(remote_id="55").active)
         self.assertTrue(WebFormLink.objects.get(remote_id="56").active)

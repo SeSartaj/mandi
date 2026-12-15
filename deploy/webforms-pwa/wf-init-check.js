@@ -39,6 +39,137 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
       console.warn('Could not update the web form manifest link:', error);
     }
 
+    var QUEUE_DB = 'mandi-webforms-queue';
+    var QUEUE_STORE = 'submissions';
+
+    function openQueueDb() {
+      return new Promise(function (resolve, reject) {
+        var request = indexedDB.open(QUEUE_DB, 1);
+        request.onupgradeneeded = function () {
+          var db = request.result;
+          if (!db.objectStoreNames.contains(QUEUE_STORE)) {
+            db.createObjectStore(QUEUE_STORE, { keyPath: 'id', autoIncrement: true });
+          }
+        };
+        request.onsuccess = function () {
+          resolve(request.result);
+        };
+        request.onerror = function () {
+          reject(request.error);
+        };
+      });
+    }
+
+    function queuedCount() {
+      return openQueueDb()
+        .then(function (db) {
+          return new Promise(function (resolve) {
+            try {
+              var tx = db.transaction(QUEUE_STORE, 'readonly');
+              var listRequest = tx.objectStore(QUEUE_STORE).getAll();
+              listRequest.onsuccess = function () {
+                var items = listRequest.result || [];
+                var keys = {};
+                for (var i = 0; i < items.length; i++) {
+                  var item = items[i];
+                  keys[item.submissionKey || 'id:' + item.id] = true;
+                }
+                resolve(Object.keys(keys).length);
+              };
+              listRequest.onerror = function () {
+                resolve(0);
+              };
+              tx.oncomplete = function () {
+                db.close();
+              };
+              tx.onerror = function () {
+                db.close();
+                resolve(0);
+              };
+            } catch (error) {
+              db.close();
+              resolve(0);
+            }
+          });
+        })
+        .catch(function () {
+          return 0;
+        });
+    }
+
+    var queueBanner = null;
+
+    function queueText(count) {
+      var locale = 'en';
+      try {
+        var saved = localStorage.getItem('odk-web-forms-locale');
+        locale = (saved || navigator.language || 'en').toLowerCase();
+      } catch (error) {
+        // Use English fallback.
+      }
+      if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
+        return count === 1
+          ? '۱ فورم آفلاین ذخیره شد — با برگشت اتصال به صورت خودکار ارسال می‌شود.'
+          : count +
+              ' فورم آفلاین ذخیره شد — با برگشت اتصال به صورت خودکار ارسال می‌شود.';
+      }
+      if (locale.indexOf('ps') === 0) {
+        return count === 1
+          ? '۱ فورمه آفلاین خوندي شوه — د اتصال په راتلو سره به اتومات لېږدل شي.'
+          : count +
+              ' فورمې آفلاین خوندي شوې — د اتصال په راتلو سره به اتومات لېږدل شي.';
+      }
+      return count === 1
+        ? '1 form saved offline — it will upload automatically when connected.'
+        : count + ' forms saved offline — they will upload automatically when connected.';
+    }
+
+    function refreshQueueBanner() {
+      queuedCount().then(function (count) {
+        if (count > 0) {
+          if (!queueBanner) {
+            queueBanner = document.createElement('div');
+            queueBanner.id = 'mandi-offline-queue';
+            queueBanner.setAttribute('role', 'status');
+            queueBanner.style.cssText =
+              'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:99999;background:#143c35;color:#fff;padding:10px 16px;border-radius:999px;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.25);max-width:calc(100vw - 32px);text-align:center;';
+            document.body.appendChild(queueBanner);
+          }
+          queueBanner.textContent = queueText(count);
+          queueBanner.style.display = 'block';
+        } else if (queueBanner) {
+          queueBanner.style.display = 'none';
+        }
+      });
+    }
+
+    function postToWorker(message) {
+      navigator.serviceWorker.ready
+        .then(function (registration) {
+          var worker = registration.active || registration.waiting;
+          if (worker) worker.postMessage(message);
+        })
+        .catch(function () {});
+    }
+
+    window.addEventListener('online', function () {
+      postToWorker({ type: 'FLUSH_QUEUE' });
+      refreshQueueBanner();
+    });
+    window.addEventListener('offline', refreshQueueBanner);
+    try {
+      navigator.serviceWorker.addEventListener('message', function (event) {
+        if (event.data && event.data.type === 'QUEUE_UPDATED') refreshQueueBanner();
+      });
+    } catch (error) {
+      // Message events are best-effort.
+    }
+    refreshQueueBanner();
+    setInterval(refreshQueueBanner, 3000);
+    setInterval(function () {
+      if (navigator.onLine !== false) postToWorker({ type: 'FLUSH_QUEUE' });
+    }, 30000);
+
     navigator.serviceWorker
       .register('/f/sw.js', { scope: '/f/' })
       .then(function (registration) {
@@ -80,6 +211,8 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
         }
 
         function scheduleCaching() {
+          postToWorker({ type: 'FLUSH_QUEUE' });
+          refreshQueueBanner();
           cacheLoadedResources();
           setTimeout(cacheLoadedResources, 2000);
           setTimeout(cacheLoadedResources, 6000);
