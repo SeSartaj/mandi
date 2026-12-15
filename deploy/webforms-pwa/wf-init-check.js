@@ -107,9 +107,36 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
     }
 
     var queueBanner = null;
+    var queueTitle = null;
+    var queueDetail = null;
+    var queueAction = null;
     var flushRequested = false;
 
-    function queueText(summary, online) {
+    function ensureQueueStyles() {
+      if (document.getElementById('mandi-queue-styles')) return;
+      var style = document.createElement('style');
+      style.id = 'mandi-queue-styles';
+      style.textContent =
+        '#mandi-offline-queue{position:fixed;left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));margin:0 auto;max-width:520px;box-sizing:border-box;display:flex;align-items:flex-start;gap:10px;padding:11px 12px 11px 13px;border-radius:14px;border:1px solid #d7e3df;border-inline-start:4px solid #0f5b4c;background:#fff;color:#14201d;box-shadow:0 8px 24px rgba(15,45,38,.2);font:600 13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:start;}' +
+        '#mandi-offline-queue[data-kind="uploading"]{border-color:#c7d7f7;border-inline-start-color:#2563eb;background:#f6f9ff;}' +
+        '#mandi-offline-queue[data-kind="waiting"]{border-color:#ead7ac;border-inline-start-color:#b7791f;background:#fffaf0;}' +
+        '#mandi-offline-queue[data-kind="error"]{border-color:#f0c9c2;border-inline-start-color:#c0392b;background:#fff7f5;}' +
+        '.mandi-queue-dot{flex:0 0 auto;width:8px;height:8px;border-radius:50%;margin-top:6px;background:#0f5b4c;}' +
+        '#mandi-offline-queue[data-kind="uploading"] .mandi-queue-dot{background:#2563eb;animation:mandi-queue-pulse 1.2s ease-in-out infinite;}' +
+        '#mandi-offline-queue[data-kind="waiting"] .mandi-queue-dot{background:#b7791f;}' +
+        '#mandi-offline-queue[data-kind="error"] .mandi-queue-dot{background:#c0392b;}' +
+        '@keyframes mandi-queue-pulse{0%,100%{opacity:1}50%{opacity:.35}}' +
+        '.mandi-queue-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}' +
+        '.mandi-queue-title{font-size:13px;font-weight:800;line-height:1.35;}' +
+        '.mandi-queue-detail{font-size:12.5px;font-weight:500;line-height:1.4;color:#40514c;overflow-wrap:anywhere;unicode-bidi:plaintext;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}' +
+        '.mandi-queue-action{flex:0 0 auto;align-self:center;border:0;border-radius:10px;padding:7px 10px;min-height:32px;background:#0f5b4c;color:#fff;font:700 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;white-space:nowrap;}' +
+        '.mandi-queue-action[hidden]{display:none!important;}' +
+        '#mandi-offline-queue[data-kind="waiting"] .mandi-queue-action{background:#9a6700;}' +
+        '#mandi-offline-queue[data-kind="error"] .mandi-queue-action{background:#b42318;}';
+      (document.head || document.documentElement).appendChild(style);
+    }
+
+    function queuePresentation(summary, online) {
       var count = summary.count;
       var error = summary.error || '';
       var locale = 'en';
@@ -119,54 +146,178 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
       } catch (error) {
         // Use English fallback.
       }
+      var fa =
+        locale.indexOf('fa') === 0 ||
+        locale.indexOf('prs') === 0 ||
+        locale.indexOf('dar') === 0;
+      var ps = locale.indexOf('ps') === 0 || locale.indexOf('pu') === 0;
+      var portalUrl = '';
+      try {
+        portalUrl = sessionStorage.getItem('mandi-portal-url') || '';
+      } catch (error) {
+        portalUrl = '';
+      }
+      var canOpenPortal = portalUrl.indexOf('/f/collect/') === 0;
       if (!online) {
-        if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
-          return count === 1
-            ? '۱ فورم آفلاین ذخیره شد — با برگشت اتصال به صورت خودکار ارسال می‌شود.'
-            : count +
-                ' فورم آفلاین ذخیره شد — با برگشت اتصال به صورت خودکار ارسال می‌شود.';
+        if (fa) {
+          return {
+            kind: 'offline',
+            title: 'آفلاین ذخیره شد',
+            detail: count === 1
+              ? '۱ فورم با برگشت اتصال به صورت خودکار ارسال می‌شود.'
+              : count + ' فورم با برگشت اتصال به صورت خودکار ارسال می‌شود.',
+            action: ''
+          };
         }
-        if (locale.indexOf('ps') === 0) {
-          return count === 1
-            ? '۱ فورمه آفلاین خوندي شوه — د اتصال په راتلو سره به اتومات لېږدل شي.'
-            : count +
-                ' فورمې آفلاین خوندي شوې — د اتصال په راتلو سره به اتومات لېږدل شي.';
+        if (ps) {
+          return {
+            kind: 'offline',
+            title: 'آفلاین خوندي شوه',
+            detail: count === 1
+              ? '۱ فورمه د اتصال په راتلو سره به اتومات ولېږل شي.'
+              : count + ' فورمې د اتصال په راتلو سره به اتومات ولېږل شي.',
+            action: ''
+          };
         }
-        return count === 1
-          ? '1 form saved offline — it will upload automatically when connected.'
-          : count + ' forms saved offline — they will upload automatically when connected.';
+        return {
+          kind: 'offline',
+          title: 'Saved offline',
+          detail: count === 1
+            ? '1 form will upload automatically when connected.'
+            : count + ' forms will upload automatically when connected.',
+          action: ''
+        };
       }
       if (summary.permanent) {
-        if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
-          return (count === 1 ? '۱ فورم' : count + ' فورم') + ' ارسال نشد: ' + error +
-            '. برای تلاش دوباره ضربه بزنید یا «فورم‌های من» را باز کنید.';
+        var failedBody = '';
+        if (fa) {
+          failedBody = (count === 1 ? '۱ فورم ذخیره‌شده ارسال نشد.' : count + ' فورم ذخیره‌شده ارسال نشد.') +
+            (error ? ' ' + error : '');
+          return {
+            kind: 'error',
+            title: 'ارسال نشد',
+            detail: failedBody,
+            action: canOpenPortal ? 'فورم‌های من' : 'تلاش دوباره',
+            openPortal: canOpenPortal,
+            canRetry: !canOpenPortal
+          };
         }
-        if (locale.indexOf('ps') === 0) {
-          return (count === 1 ? '۱ فورمه' : count + ' فورمې') + ' ولېږل نشوه: ' + error +
-            '. د بیا هڅې لپاره یې کېکاږه او یا «زما فورمې» خلاصه کړه.';
+        if (ps) {
+          failedBody = (count === 1 ? '۱ خوندي شوې فورمه ولېږل نشوه.' : count + ' خوندي شوې فورمې ولېږل نشوې.') +
+            (error ? ' ' + error : '');
+          return {
+            kind: 'error',
+            title: 'ولېږل نشوه',
+            detail: failedBody,
+            action: canOpenPortal ? 'زما فورمې' : 'بیا هڅه',
+            openPortal: canOpenPortal,
+            canRetry: !canOpenPortal
+          };
         }
-        return (count === 1 ? '1 form' : count + ' forms') +
-          ' could not be uploaded: ' + error + '. Tap to retry or open My Forms.';
+        failedBody = (count === 1 ? '1 saved form could not be uploaded.' : count + ' saved forms could not be uploaded.') +
+          (error ? ' ' + error : '');
+        return {
+          kind: 'error',
+          title: 'Upload failed',
+          detail: failedBody,
+          action: canOpenPortal ? 'Open My Forms' : 'Retry',
+          openPortal: canOpenPortal,
+          canRetry: !canOpenPortal
+        };
       }
       if (error) {
-        if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
-          return (count === 1 ? '۱ فورم' : count + ' فورم') + ' در انتظار ارسال است (' + error +
-            '). برای تلاش دوباره ضربه بزنید.';
+        var detailError = error === 'Waiting for connection' ? '' : error;
+        if (fa) {
+          return {
+            kind: 'waiting',
+            title: 'در انتظار ارسال',
+            detail: 'به صورت خودکار دوباره تلاش می‌شود.' + (detailError ? ' ' + detailError : ''),
+            action: 'تلاش دوباره',
+            canRetry: true
+          };
         }
-        if (locale.indexOf('ps') === 0) {
-          return (count === 1 ? '۱ فورمه' : count + ' فورمې') + ' د لېږلو په تمه ده (' + error +
-            '). د بیا هڅې لپاره یې کېکاږه.';
+        if (ps) {
+          return {
+            kind: 'waiting',
+            title: 'د لېږلو په تمه',
+            detail: 'به اتومات بیا هڅه کېږي.' + (detailError ? ' ' + detailError : ''),
+            action: 'بیا هڅه',
+            canRetry: true
+          };
         }
-        return (count === 1 ? '1 saved form is' : count + ' saved forms are') +
-          ' waiting to upload (' + error + '). Tap to retry.';
+        return {
+          kind: 'waiting',
+          title: 'Waiting to upload',
+          detail: 'Will retry automatically.' + (detailError ? ' ' + detailError : ''),
+          action: 'Retry',
+          canRetry: true
+        };
       }
-      if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
-        return (count === 1 ? '۱ فورم ذخیره‌شده' : count + ' فورم ذخیره‌شده') + ' در حال ارسال است…';
+      if (fa) {
+        return {
+          kind: 'uploading',
+          title: 'در حال ارسال',
+          detail: count === 1
+            ? '۱ فورم ذخیره‌شده در حال ارسال است…'
+            : count + ' فورم ذخیره‌شده در حال ارسال است…',
+          action: ''
+        };
       }
-      if (locale.indexOf('ps') === 0) {
-        return (count === 1 ? '۱ خوندي شوې فورمه' : count + ' خوندي شوې فورمې') + ' لېږل کېږي…';
+      if (ps) {
+        return {
+          kind: 'uploading',
+          title: 'لېږل کېږي',
+          detail: count === 1
+            ? '۱ خوندي شوې فورمه لېږل کېږي…'
+            : count + ' خوندي شوې فورمې لېږل کېږي…',
+          action: ''
+        };
       }
-      return (count === 1 ? 'Uploading 1 saved form…' : 'Uploading ' + count + ' saved forms…');
+      return {
+        kind: 'uploading',
+        title: 'Uploading',
+        detail: count === 1
+          ? 'Sending 1 saved form…'
+          : 'Sending ' + count + ' saved forms…',
+        action: ''
+      };
+    }
+
+    function ensureQueueBanner() {
+      if (queueBanner) return;
+      ensureQueueStyles();
+      queueBanner = document.createElement('div');
+      queueBanner.id = 'mandi-offline-queue';
+      queueBanner.setAttribute('role', 'status');
+      queueBanner.setAttribute('aria-live', 'polite');
+      var dot = document.createElement('span');
+      dot.className = 'mandi-queue-dot';
+      queueBanner.appendChild(dot);
+      var body = document.createElement('div');
+      body.className = 'mandi-queue-body';
+      queueTitle = document.createElement('div');
+      queueTitle.className = 'mandi-queue-title';
+      body.appendChild(queueTitle);
+      queueDetail = document.createElement('div');
+      queueDetail.className = 'mandi-queue-detail';
+      queueDetail.dir = 'auto';
+      body.appendChild(queueDetail);
+      queueBanner.appendChild(body);
+      queueAction = document.createElement('button');
+      queueAction.type = 'button';
+      queueAction.className = 'mandi-queue-action';
+      queueBanner.appendChild(queueAction);
+      queueBanner.addEventListener('click', function () {
+        if (queueBanner._openPortal) {
+          location.href = queueBanner._portalUrl;
+          return;
+        }
+        if (queueBanner._canRetry) {
+          postToWorker({ type: 'FLUSH_QUEUE', force: true });
+          setTimeout(refreshQueueBanner, 800);
+        }
+      });
+      document.body.appendChild(queueBanner);
     }
 
     function refreshQueueBanner() {
@@ -179,21 +330,26 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
             flushRequested = false;
           }, 10000);
         }
-        if (summary.count > 0) {
-          if (!queueBanner) {
-            queueBanner = document.createElement('div');
-            queueBanner.id = 'mandi-offline-queue';
-            queueBanner.setAttribute('role', 'status');
-            queueBanner.style.cssText =
-              'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:99999;background:#143c35;color:#fff;padding:10px 16px;border-radius:999px;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.25);max-width:calc(100vw - 32px);text-align:center;cursor:pointer;';
-            queueBanner.addEventListener('click', function () {
-              postToWorker({ type: 'FLUSH_QUEUE', force: true });
-              setTimeout(refreshQueueBanner, 800);
-            });
-            document.body.appendChild(queueBanner);
+        var onPortal = location.pathname.indexOf('/f/collect/') === 0;
+        if (summary.count > 0 && !onPortal) {
+          ensureQueueBanner();
+          var presentation = queuePresentation(summary, online);
+          queueBanner.setAttribute('data-kind', presentation.kind);
+          queueBanner.dir = presentation.title &&
+            /[\u0600-\u06FF]/.test(presentation.title) ? 'rtl' : 'ltr';
+          queueTitle.textContent = presentation.title || '';
+          queueDetail.textContent = presentation.detail || '';
+          queueDetail.title = presentation.detail || '';
+          queueAction.textContent = presentation.action || '';
+          queueAction.hidden = !presentation.action;
+          queueBanner._openPortal = !!presentation.openPortal;
+          queueBanner._canRetry = !!presentation.canRetry;
+          queueBanner._portalUrl = '';
+          if (presentation.openPortal) {
+            try { queueBanner._portalUrl = sessionStorage.getItem('mandi-portal-url') || ''; } catch (error) {}
           }
-          queueBanner.textContent = queueText(summary, online);
-          queueBanner.style.display = 'block';
+          queueBanner.style.cursor = presentation.action ? 'pointer' : 'default';
+          queueBanner.style.display = 'flex';
         } else if (queueBanner) {
           queueBanner.style.display = 'none';
         }
