@@ -8,6 +8,20 @@
     <link rel="icon" href="/favicon.ico">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
+    <script>
+      (function () {
+        try {
+          var link = document.querySelector('link[rel="manifest"]');
+          if (link) {
+            link.href = '/api/v1/web-form-manifest/?start=' +
+              encodeURIComponent(location.pathname + location.search) +
+              '&name=' + encodeURIComponent(document.title || 'My Forms');
+          }
+        } catch (error) {
+          // The static manifest still works as a fallback.
+        }
+      })();
+    </script>
     <script src="/wf-init-check.js" defer></script>
     <style>
       :root {
@@ -294,7 +308,7 @@
 
         var CACHE_NAME = 'mandi-webforms-v2';
         var PORTAL_DATA_PREFIX = 'mandi-portal-data:';
-        var STATIC_MANIFEST_KEY = 'mandi-portal-static-v2';
+        var STATIC_MANIFEST_KEY = 'mandi-portal-static-v3';
         var TOKEN = '';
         var parts = location.pathname.split('/').filter(Boolean);
         if (parts.length >= 3 && parts[0] === 'f' && parts[1] === 'collect') {
@@ -1385,15 +1399,21 @@
             '/f/icon-512.png'
           ].forEach(function (path) { addPath(path, location.origin); });
 
+          var pageBase = location.origin;
+          try {
+            pageBase = new URL(pageUrl, location.origin).href;
+          } catch (e) {
+            pageBase = location.origin;
+          }
           var html = '';
           try {
-            html = await fetchText(pageUrl, 30000);
+            html = await fetchText(pageBase, 30000);
           } catch (e) {
             throw new Error('Could not load the form shell.');
           }
           var attrRe = /\b(?:src|href)\s*=\s*["']([^"']+)["']/gi;
           var match;
-          while ((match = attrRe.exec(html))) addPath(match[1], pageUrl);
+          while ((match = attrRe.exec(html))) addPath(match[1], pageBase);
 
           var processed = new Map();
           var limit = 90;

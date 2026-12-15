@@ -33,7 +33,8 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
       if (manifestLink) {
         manifestLink.href =
           '/api/v1/web-form-manifest/?start=' +
-          encodeURIComponent(location.pathname + location.search);
+          encodeURIComponent(location.pathname + location.search) +
+          '&name=' + encodeURIComponent(document.title || 'ODK Web Forms');
       }
     } catch (error) {
       console.warn('Could not update the web form manifest link:', error);

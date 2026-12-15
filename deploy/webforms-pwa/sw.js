@@ -101,8 +101,42 @@ function offlineNavigationResponse() {
   );
 }
 
+async function cachedPortalFallback(cache, request) {
+  try {
+    const url = new URL(request.url);
+    if (url.pathname !== '/f' && url.pathname !== '/f/' && !url.pathname.startsWith('/f/collect/')) {
+      return null;
+    }
+    const keys = await cache.keys();
+    for (const key of keys) {
+      let keyUrl;
+      try {
+        keyUrl = new URL(key.url);
+      } catch (error) {
+        continue;
+      }
+      if (!keyUrl.pathname.startsWith('/f/collect/')) continue;
+      const cached = await cache.match(key);
+      if (cached) return cached;
+    }
+  } catch (error) {
+    // Best-effort fallback.
+  }
+  return null;
+}
+
 async function networkFirst(request) {
   const cache = await caches.open(CACHE_NAME);
+  if (self.navigator.onLine === false) {
+    const cachedOffline = await cache.match(request);
+    if (cachedOffline) return cachedOffline;
+    if (request.mode === 'navigate') {
+      const portalFallback = await cachedPortalFallback(cache, request);
+      if (portalFallback) return portalFallback;
+      return offlineNavigationResponse();
+    }
+    throw new Error('offline');
+  }
   try {
     const response = await fetch(request);
     if (response && response.status === 200) await putInCache(request, response);
@@ -110,7 +144,11 @@ async function networkFirst(request) {
   } catch (error) {
     const cached = await cache.match(request);
     if (cached) return cached;
-    if (request.mode === 'navigate') return offlineNavigationResponse();
+    if (request.mode === 'navigate') {
+      const portalFallback = await cachedPortalFallback(cache, request);
+      if (portalFallback) return portalFallback;
+      return offlineNavigationResponse();
+    }
     throw error;
   }
 }
