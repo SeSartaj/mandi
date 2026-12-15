@@ -4,7 +4,14 @@ const MAX_CACHE_ENTRIES = 420;
 const QUEUE_DB = 'mandi-webforms-queue';
 const QUEUE_STORE = 'submissions';
 const SYNC_TAG = 'mandi-submit-queue';
+const DRAFT_SYNC_TAG = 'mandi-draft-send';
 const SUBMISSION_PATH = /^\/v1\/projects\/\d+\/forms\/[^/]+\/(?:draft\/)?submissions(?:\/[^/]+\/attachments\/[^/]+)?\/?$/;
+
+try {
+  importScripts('/wf-drafts.js');
+} catch (error) {
+  self.MandiDrafts = null;
+}
 
 const UNVERSIONED_PATHS = new Set([
   '/wf-init-check.js',
@@ -370,6 +377,25 @@ async function flushQueue() {
   }
 }
 
+let flushingDrafts = false;
+
+async function flushDrafts() {
+  if (flushingDrafts) return;
+  if (!self.MandiDrafts || typeof self.MandiDrafts.flushPendingDrafts !== 'function') return;
+  if (self.navigator.onLine === false) return;
+  flushingDrafts = true;
+  try {
+    await self.MandiDrafts.flushPendingDrafts({
+      owner: 'sw-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+    });
+  } catch (error) {
+    // Draft storage or network failure; retry on the next trigger.
+  } finally {
+    flushingDrafts = false;
+    await notifyClients('DRAFTS_UPDATED');
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -385,16 +411,23 @@ self.addEventListener('activate', (event) => {
       );
       await self.clients.claim();
       await flushQueue();
+      await flushDrafts();
     })(),
   );
 });
 
 self.addEventListener('sync', (event) => {
   if (event.tag === SYNC_TAG) event.waitUntil(flushQueue());
+  if (event.tag === DRAFT_SYNC_TAG) event.waitUntil(flushDrafts());
+});
+
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag === DRAFT_SYNC_TAG) event.waitUntil(flushDrafts());
 });
 
 self.addEventListener('online', () => {
   flushQueue();
+  flushDrafts();
 });
 
 self.addEventListener('message', (event) => {
@@ -405,6 +438,10 @@ self.addEventListener('message', (event) => {
   }
   if (data.type === 'FLUSH_QUEUE') {
     event.waitUntil(flushQueue());
+    return;
+  }
+  if (data.type === 'FLUSH_DRAFTS') {
+    event.waitUntil(flushDrafts());
     return;
   }
   if (data.type !== 'CACHE_URLS' || !Array.isArray(data.urls)) return;
@@ -427,6 +464,7 @@ self.addEventListener('message', (event) => {
       }
       await trimCache(cache);
       await flushQueue();
+      await flushDrafts();
     })(),
   );
 });
@@ -450,6 +488,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate' && self.navigator.onLine !== false) {
     event.waitUntil(flushQueue());
+    event.waitUntil(flushDrafts());
   }
   if (isImmutableAsset(url)) {
     event.respondWith(cacheFirst(request));

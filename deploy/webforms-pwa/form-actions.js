@@ -96,6 +96,8 @@
     saving: false,
     saveAgain: false,
     sendingDraft: false,
+    subscribed: false,
+    returningAfterSend: false,
     toolbar: null,
     statusEl: null,
     buttons: null,
@@ -588,6 +590,9 @@
     if (state.sendingDraft) text = t('sending');
     else if (state.saving) text = t('saving');
     else if (state.statusKind === 'error') text = state.statusMessage || t('saveFailed');
+    else if (state.statusKind === 'sending') text = t('sending');
+    else if (state.statusKind === 'queued') text = t('queued');
+    else if (state.statusKind === 'sent') text = t('sent');
     else if (state.statusKind === 'ready') {
       text = t('ready') + (state.savedAt ? ' · ' + t('savedAt', { time: formatTime(state.savedAt) }) : '');
     } else if (state.statusKind === 'draft') {
@@ -762,10 +767,12 @@
       if (old && old.name && referenced.has(old.name)) attachments[old.name] = old;
     }
     var dirtyFiles = data.attachments || [];
+    var dirtyAttachmentNames = [];
     for (var j = 0; j < dirtyFiles.length; j += 1) {
       var file = dirtyFiles[j];
       if (!file || !file.name) continue;
       var buffer = await file.arrayBuffer();
+      dirtyAttachmentNames.push(file.name);
       attachments[file.name] = {
         name: file.name,
         type: file.type || 'application/octet-stream',
@@ -777,7 +784,8 @@
       attachments: Object.keys(attachments).map(function (key) { return attachments[key]; }),
       status: payload.status,
       violations: payload.violations || [],
-      instanceId: global.MandiDrafts.parseInstanceId(xml)
+      instanceId: global.MandiDrafts.parseInstanceId(xml),
+      dirtyAttachmentNames: dirtyAttachmentNames
     };
   }
 
@@ -787,8 +795,17 @@
     var status = options && options.status
       ? options.status
       : (existing && existing.status) || 'draft';
-    var sameXml = existing && existing.xml === captured.xml;
+    var sameXml = !!(existing && existing.xml === captured.xml);
     var sentPrimary = !!(existing && existing.sentPrimary && sameXml);
+    var currentAttachmentNames = (captured.attachments || []).map(function (item) { return item && item.name; });
+    var dirtyNames = (captured.dirtyAttachmentNames || []);
+    var uploadedAttachments = sameXml && existing && Array.isArray(existing.uploadedAttachments)
+      ? existing.uploadedAttachments.filter(function (name) {
+        return currentAttachmentNames.indexOf(name) >= 0 && dirtyNames.indexOf(name) < 0;
+      })
+      : [];
+    var deviceId = (existing && existing.deviceId) ||
+      (global.MandiDrafts.getDeviceId ? global.MandiDrafts.getDeviceId() : '');
     return {
       id: state.draftId || (existing && existing.id) || global.MandiDrafts.createId(),
       portalToken: state.portalToken || (existing && existing.portalToken) || null,
@@ -805,14 +822,25 @@
       instanceId: captured.instanceId || (existing && existing.instanceId) || '',
       createdAt: (existing && existing.createdAt) || now,
       updatedAt: now,
-      lastError: options && options.clearError ? '' : ((existing && existing.lastError) || ''),
-      sentPrimary: sentPrimary
+      lastError: options && options.clearError
+        ? ''
+        : (sameXml && existing ? (existing.lastError || '') : ''),
+      sentPrimary: sentPrimary,
+      deviceId: deviceId,
+      attempts: sameXml && existing ? (existing.attempts || 0) : 0,
+      lastAttemptAt: sameXml && existing ? (existing.lastAttemptAt || 0) : 0,
+      nextAttemptAt: sameXml && existing ? (existing.nextAttemptAt || 0) : 0,
+      uploadedAttachments: uploadedAttachments,
+      queued: !!(sameXml && existing && existing.queued),
+      waitingForConnection: !!(sameXml && existing && existing.waitingForConnection),
+      sendLockOwner: (existing && existing.sendLockOwner) || null,
+      sendLockUntil: (existing && existing.sendLockUntil) || 0
     };
   }
 
   async function saveDraft(options) {
     options = options || {};
-    if (!global.MandiDrafts || !state.root || state.sendingDraft) return null;
+    if (!global.MandiDrafts || !state.root || state.sendingDraft || state.returningAfterSend) return null;
     if (state.saving) {
       state.saveAgain = true;
       return null;
@@ -834,8 +862,32 @@
           (captured.attachments || []).length === (state.draftRecord.attachments || []).length) {
         return null;
       }
+      var existingBefore = state.draftRecord;
       var record = buildDraftRecord(captured, options);
-      await global.MandiDrafts.putDraft(record);
+      var stored = null;
+      if (global.MandiDrafts.saveDraftRecord) {
+        stored = await global.MandiDrafts.saveDraftRecord(record, {
+          isNew: !existingBefore,
+          skipIfUnchanged: !options.force && !options.userInitiated &&
+            !(captured.dirtyAttachmentNames && captured.dirtyAttachmentNames.length)
+        });
+      } else {
+        await global.MandiDrafts.putDraft(record);
+        stored = record;
+      }
+      if (!stored) {
+        state.draftRecord = null;
+        state.draftStatus = '';
+        state.draftId = global.MandiDrafts.createId();
+        if (existingBefore && existingBefore.status === 'ready') {
+          setStatus('sent', t('sent'));
+          showToast(t('sent'));
+          scheduleReturnAfterBackgroundSend();
+        }
+        renderStatus();
+        return null;
+      }
+      record = stored;
       state.draftId = record.id;
       state.draftRecord = record;
       state.draftStatus = record.status;
@@ -843,7 +895,9 @@
       state.lastObservedXml = captured.xml;
       state.draftError = '';
       if (!options.silent) {
-        setStatus(record.status === 'ready' ? 'ready' : 'draft', '');
+        if (record.status === 'ready' && isDraftLockActive(record)) setStatus('sending', '');
+        else if (record.status === 'ready' && record.waitingForConnection) setStatus('queued', '');
+        else setStatus(record.status === 'ready' ? 'ready' : 'draft', '');
       }
       global.MandiDrafts.notifyChanged();
       return record;
@@ -956,6 +1010,81 @@
     return true;
   }
 
+  function isDraftLockActive(record) {
+    return !!(record && record.sendLockUntil && record.sendLockUntil > Date.now());
+  }
+
+  function applyDraftRecordStatus(record) {
+    if (!record) return;
+    state.draftRecord = record;
+    state.draftStatus = record.status || 'draft';
+    if (record.updatedAt) state.savedAt = record.updatedAt;
+    if (record.status === 'ready') {
+      if (isDraftLockActive(record)) setStatus('sending', '');
+      else if (record.waitingForConnection) setStatus('queued', '');
+      else if (record.lastError) setStatus('error', t('sendFailed') + ': ' + record.lastError);
+      else setStatus('ready', '');
+    } else if (record.lastError) {
+      setStatus('error', record.lastError);
+    } else {
+      setStatus('draft', '');
+    }
+    renderStatus();
+  }
+
+  function scheduleReturnAfterBackgroundSend() {
+    if (state.returningAfterSend) return;
+    state.returningAfterSend = true;
+    setButtonsBusy(true);
+    updateToolbarText();
+    setTimeout(function () {
+      if (state.portalUrl) global.location.href = state.portalUrl;
+      else global.location.reload();
+    }, 900);
+  }
+
+  async function syncDraftFromStore() {
+    if (!state.initialised || state.saving || state.sendingDraft || !state.draftId) return;
+    var record = null;
+    try { record = await global.MandiDrafts.getDraft(state.draftId); } catch (error) { return; }
+    if (!record) {
+      var previous = state.draftRecord;
+      var previousWasReady = !!(previous && (previous.status === 'ready' || isDraftLockActive(previous)));
+      state.draftRecord = null;
+      state.draftStatus = '';
+      state.draftError = '';
+      state.draftId = global.MandiDrafts.createId();
+      if (previousWasReady && !state.returningAfterSend) {
+        setStatus('sent', t('sent'));
+        showToast(t('sent'));
+        scheduleReturnAfterBackgroundSend();
+      } else {
+        setStatus('draft', '');
+      }
+      renderStatus();
+      return;
+    }
+    if (state.draftRecord &&
+        record.updatedAt === state.draftRecord.updatedAt &&
+        record.status === state.draftRecord.status &&
+        (record.sendLockUntil || 0) === (state.draftRecord.sendLockUntil || 0) &&
+        !!record.waitingForConnection === !!state.draftRecord.waitingForConnection &&
+        (record.lastError || '') === (state.draftRecord.lastError || '')) {
+      return;
+    }
+    applyDraftRecordStatus(record);
+  }
+
+  function subscribeDraftUpdates() {
+    if (state.subscribed || !global.MandiDrafts || !global.MandiDrafts.subscribe) return;
+    state.subscribed = true;
+    try {
+      global.MandiDrafts.subscribe(function () { syncDraftFromStore(); });
+    } catch (error) {
+      state.subscribed = false;
+    }
+  }
+
   async function maybeRestoreDraft() {
     var draftId = getDraftIdFromHash();
     if (!draftId) {
@@ -981,7 +1110,7 @@
     if (restored) {
       state.savedAt = record.updatedAt || null;
       showToast(t('restored'));
-      setStatus(state.draftStatus === 'ready' ? 'ready' : 'draft', '');
+      applyDraftRecordStatus(record);
     } else {
       setStatus('error', t('saveFailed'));
     }
@@ -1002,7 +1131,11 @@
   }
 
   async function onSaveClicked() {
-    if (!state.initialised || state.sendingDraft) return;
+    if (!state.initialised || state.sendingDraft || state.returningAfterSend) return;
+    if (isDraftLockActive(state.draftRecord)) {
+      showToast(t('sending'));
+      return;
+    }
     try {
       await saveDraft({ status: 'draft', userInitiated: true, clearError: true });
       showToast(t('autoSaved'));
@@ -1013,7 +1146,11 @@
   }
 
   async function onFinalizeClicked() {
-    if (!state.initialised || state.sendingDraft) return;
+    if (!state.initialised || state.sendingDraft || state.returningAfterSend) return;
+    if (isDraftLockActive(state.draftRecord)) {
+      showToast(t('sending'));
+      return;
+    }
     setButtonsBusy(true);
     updateToolbarText();
     renderStatus();
@@ -1024,10 +1161,17 @@
         return;
       }
       var captured = await capturePayload(state.root, state.draftRecord, payload);
-      await saveDraft({ captured: captured, payload: payload, status: 'ready', silent: true, force: true });
-      state.statusKind = 'ready';
+      var saved = await saveDraft({ captured: captured, payload: payload, status: 'ready', silent: true, force: true });
+      if (!saved) return;
+      state.draftRecord = saved;
+      state.draftStatus = 'ready';
       setStatus('ready', '');
       showToast(t('ready'));
+      try {
+        await global.MandiDrafts.registerBackgroundSend();
+      } catch (error) {
+        // The draft stays ready and can still be sent manually.
+      }
     } catch (error) {
       setStatus('error', t('saveFailed') + ': ' + (error && error.message ? error.message : String(error)));
       showToast(t('finalizeNeeds'));
@@ -1039,7 +1183,12 @@
   }
 
   async function onSendClicked() {
-    if (!state.initialised || state.sendingDraft) return;
+    if (!state.initialised || state.sendingDraft || state.returningAfterSend) return;
+    if (isDraftLockActive(state.draftRecord)) {
+      setStatus('sending', '');
+      showToast(t('sending'));
+      return;
+    }
     setButtonsBusy(true);
     try {
       var payload = await state.root.prepareInstancePayload({ payloadType: 'monolithic' });
@@ -1058,40 +1207,57 @@
         force: true
       });
       if (!record) record = state.draftRecord;
-      if (!record) throw new Error(t('saveFailed'));
+      if (!record) return;
       state.sendingDraft = true;
       updateToolbarText();
       renderStatus();
       var result = await global.MandiDrafts.sendDraft(record);
+      if (result && result.busy) {
+        state.sendingDraft = false;
+        setButtonsBusy(false);
+        updateToolbarText();
+        setStatus('sending', '');
+        showToast(t('sending'));
+        return;
+      }
+      state.sendingDraft = false;
       state.draftRecord = null;
       state.draftStatus = '';
       state.draftId = null;
-      showToast(result && result.queued ? t('queued') : t('sent'));
-      setStatus('draft', result && result.queued ? t('queued') : t('sent'));
-      setTimeout(function () {
-        if (state.portalUrl) global.location.href = state.portalUrl;
-        else global.location.reload();
-      }, 900);
+      var queued = !!(result && result.queued);
+      showToast(queued ? t('queued') : t('sent'));
+      setStatus(queued ? 'queued' : 'sent', queued ? t('queued') : t('sent'));
+      scheduleReturnAfterBackgroundSend();
     } catch (error) {
       state.sendingDraft = false;
       setButtonsBusy(false);
       updateToolbarText();
-      setStatus('error', t('sendFailed') + ': ' + (error && error.message ? error.message : String(error)));
-      showToast(t('sendFailed'));
-      try { state.draftRecord = await global.MandiDrafts.getDraft(state.draftId); } catch (ignored) { /* ignore */ }
+      var latest = null;
+      try { latest = await global.MandiDrafts.getDraft(state.draftId); } catch (ignored) { /* ignore */ }
+      state.draftRecord = latest;
+      if (latest && latest.status === 'ready' && latest.waitingForConnection) {
+        setStatus('queued', '');
+        showToast(t('queued'));
+      } else {
+        setStatus('error', t('sendFailed') + ': ' + (error && error.message ? error.message : String(error)));
+        showToast(t('sendFailed'));
+      }
+      if (latest && latest.status === 'ready') {
+        try { global.MandiDrafts.registerBackgroundSend({ flush: false }); } catch (ignored) { /* ignore */ }
+      }
     }
   }
 
   function scheduleSave(delay) {
     clearTimeout(state.saveTimer);
     state.saveTimer = setTimeout(function () {
-      if (!state.root || !state.initialised || state.sendingDraft) return;
+      if (!state.root || !state.initialised || state.sendingDraft || state.returningAfterSend) return;
       saveDraft({ silent: true }).catch(function () {});
     }, delay || 600);
   }
 
   function flushSave() {
-    if (!state.root || !state.initialised || state.sendingDraft) return;
+    if (!state.root || !state.initialised || state.sendingDraft || state.returningAfterSend) return;
     saveDraft({ silent: true }).catch(function () {});
   }
 
@@ -1144,6 +1310,10 @@
     } catch (error) {
       // Ignore transient read failures while the form updates.
     }
+    if (state.draftRecord && state.draftRecord.status === 'ready' &&
+        !state.saving && !state.sendingDraft) {
+      syncDraftFromStore();
+    }
     syncEnhancements();
   }
 
@@ -1161,12 +1331,16 @@
     renderStatus();
     try { await loadFormInfo(); } catch (error) { /* keep going */ }
     try { await maybeRestoreDraft(); } catch (error) { showToast(t('saveFailed')); }
+    subscribeDraftUpdates();
     state.baselineXml = currentXml();
     state.lastObservedXml = state.baselineXml;
-    setStatus(state.draftStatus === 'ready' ? 'ready' : 'draft',
-      state.draftRecord ? '' : t('autoSaved'));
+    if (state.draftRecord) applyDraftRecordStatus(state.draftRecord);
+    else setStatus('draft', t('autoSaved'));
     updateToolbarText();
     renderStatus();
+    if (state.draftRecord && state.draftRecord.status === 'ready') {
+      try { global.MandiDrafts.registerBackgroundSend(); } catch (error) { /* optional */ }
+    }
     document.addEventListener('input', onActivity, true);
     document.addEventListener('change', onActivity, true);
     document.addEventListener('click', onActivity, true);
@@ -1178,6 +1352,9 @@
     global.addEventListener('online', function () {
       scheduleSync(100);
       flushSave();
+      if (state.draftRecord && state.draftRecord.status === 'ready') {
+        try { global.MandiDrafts.registerBackgroundSend(); } catch (error) { /* optional */ }
+      }
     });
     var container = document.getElementById('forms-app') || document.body;
     try {
