@@ -130,6 +130,8 @@ exit 0
         self.assertIn("mandi-webforms-queue", worker)
         self.assertIn("SUBMISSION_PATH", worker)
         self.assertIn("handleSubmissionRequest", worker)
+        self.assertIn("syntheticQueuedResponse", worker)
+        self.assertIn("instanceId: info.instanceId", worker)
         self.assertIn("flushQueue", worker)
         self.assertIn("FLUSH_QUEUE", script)
         self.assertIn("mandi-offline-queue", script)

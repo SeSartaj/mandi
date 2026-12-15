@@ -98,6 +98,7 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
     }
 
     var queueBanner = null;
+    var flushRequested = false;
 
     function queueText(count) {
       var locale = 'en';
@@ -126,6 +127,13 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
 
     function refreshQueueBanner() {
       queuedCount().then(function (count) {
+        if (count > 0 && navigator.onLine !== false && !flushRequested) {
+          flushRequested = true;
+          postToWorker({ type: 'FLUSH_QUEUE' });
+          setTimeout(function () {
+            flushRequested = false;
+          }, 10000);
+        }
         if (count > 0) {
           if (!queueBanner) {
             queueBanner = document.createElement('div');

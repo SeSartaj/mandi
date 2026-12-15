@@ -192,6 +192,7 @@ function submissionInfo(request, body) {
     if (attachment) {
       return {
         kind: 'attachment',
+        instanceId: decodePathValue(attachment[3]),
         submissionKey: `p${attachment[1]}:f${decodePathValue(attachment[2])}:s${decodePathValue(attachment[3])}`,
       };
     }
@@ -216,6 +217,7 @@ function submissionInfo(request, body) {
       }
       return {
         kind: 'primary',
+        instanceId,
         submissionKey: instanceId
           ? `p${primary[1]}:f${decodePathValue(primary[2])}:s${instanceId}`
           : `${request.url}#${Date.now()}`,
@@ -248,16 +250,21 @@ async function queueRequest(request) {
     method: request.method || 'POST',
     headers,
     body,
-    kind: info.kind,
+    instanceId: info.instanceId || '',
     submissionKey: info.submissionKey,
     createdAt: Date.now(),
     attempts: 0,
     lastError: '',
   });
+  return info;
 }
 
-function syntheticQueuedResponse() {
-  return new Response('{}', {
+function syntheticQueuedResponse(info) {
+  const payload =
+    info && info.kind === 'primary' && info.instanceId
+      ? { instanceId: info.instanceId }
+      : {};
+  return new Response(JSON.stringify(payload), {
     status: 200,
     headers: {
       'Content-Type': 'application/json',
@@ -292,10 +299,10 @@ async function handleSubmissionRequest(request) {
   const queuedCopy = request.clone();
   if (self.navigator.onLine === false) {
     try {
-      await queueRequest(queuedCopy);
+      const info = await queueRequest(queuedCopy);
       await requestBackgroundSync();
       await notifyClients('QUEUE_UPDATED');
-      return syntheticQueuedResponse();
+      return syntheticQueuedResponse(info);
     } catch (error) {
       return new Response(
         JSON.stringify({ code: 503, message: 'Could not save this form offline.' }),
@@ -307,10 +314,10 @@ async function handleSubmissionRequest(request) {
     return await fetch(request);
   } catch (error) {
     try {
-      await queueRequest(queuedCopy);
+      const info = await queueRequest(queuedCopy);
       await requestBackgroundSync();
       await notifyClients('QUEUE_UPDATED');
-      return syntheticQueuedResponse();
+      return syntheticQueuedResponse(info);
     } catch (queueError) {
       return new Response(
         JSON.stringify({ code: 503, message: 'Could not save this form offline.' }),
