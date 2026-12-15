@@ -408,10 +408,6 @@ async function flushQueue(force) {
       retry = true;
       break;
     }
-    if (!retry) {
-      const remaining = await queueList();
-      retry = remaining.some((item) => !item.permanent);
-    }
   } catch (error) {
     retry = true;
   } finally {
