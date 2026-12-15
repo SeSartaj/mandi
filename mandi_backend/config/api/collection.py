@@ -1,5 +1,6 @@
 import json
 import math
+from urllib.parse import urlsplit
 
 from apps.accounts.services import require, scope_checklists
 from apps.integrations import collection, odk, web_forms
@@ -18,6 +19,7 @@ from apps.integrations.submission_activity import entry_metadata, submission_act
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -473,6 +475,63 @@ class EmployeeWebFormLinks(APIView):
         except CollectionError as exc:
             raise ValidationError(str(exc)) from exc
         response = Response(self._entries(pk, grants))
+        response["Cache-Control"] = "no-store"
+        return response
+
+class WebFormManifest(APIView):
+    """Installable PWA manifest for the currently open web form link."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        candidate = (request.query_params.get("start") or "").strip()
+        if not candidate:
+            referer = request.headers.get("Referer", "")
+            if referer:
+                parsed = urlsplit(referer)
+                if parsed.netloc.lower() == request.get_host().lower():
+                    candidate = parsed.path + (
+                        f"?{parsed.query}" if parsed.query else ""
+                    )
+        if (
+            not candidate.startswith("/f/")
+            or "//" in candidate
+            or ".." in candidate
+            or "\r" in candidate
+            or "\n" in candidate
+            or len(candidate) > 2048
+        ):
+            candidate = "/f/"
+        name = (request.query_params.get("name") or "ODK Web Forms").strip()[:80]
+        response = Response(
+            {
+                "name": name or "ODK Web Forms",
+                "short_name": "ODK Web Forms",
+                "description": "Offline-capable ODK web form",
+                "start_url": candidate,
+                "scope": "/f/",
+                "display": "standalone",
+                "orientation": "any",
+                "background_color": "#ffffff",
+                "theme_color": "#3e9fcc",
+                "icons": [
+                    {
+                        "src": "/f/icon-192.png",
+                        "sizes": "192x192",
+                        "type": "image/png",
+                        "purpose": "any",
+                    },
+                    {
+                        "src": "/f/icon-512.png",
+                        "sizes": "512x512",
+                        "type": "image/png",
+                        "purpose": "any",
+                    },
+                ],
+            },
+            content_type="application/manifest+json",
+        )
         response["Cache-Control"] = "no-store"
         return response
 

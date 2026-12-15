@@ -857,6 +857,53 @@ class WebFormLinkTests(TestCase):
         self.assertTrue(link.active)
 
 
+class WebFormManifestTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_manifest_is_installable_and_uses_requested_start(self):
+        response = self.client.get(
+            "/api/v1/web-form-manifest/",
+            {"start": "/f/abc?st=tok$en", "name": "Pharmacy form"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            response["Content-Type"].startswith("application/manifest+json")
+        )
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertEqual(response.data["start_url"], "/f/abc?st=tok$en")
+        self.assertEqual(response.data["name"], "Pharmacy form")
+        self.assertEqual(response.data["display"], "standalone")
+        self.assertEqual(response.data["scope"], "/f/")
+        self.assertEqual(
+            [icon["src"] for icon in response.data["icons"]],
+            ["/f/icon-192.png", "/f/icon-512.png"],
+        )
+        self.assertEqual(
+            [icon["sizes"] for icon in response.data["icons"]],
+            ["192x192", "512x512"],
+        )
+
+    def test_manifest_uses_referer_and_rejects_unsafe_start(self):
+        response = self.client.get(
+            "/api/v1/web-form-manifest/",
+            HTTP_REFERER="https://testserver/f/abc?st=token",
+        )
+        self.assertEqual(response.data["start_url"], "/f/abc?st=token")
+        for candidate in (
+            "https://evil.test/f/x",
+            "//evil.test/f/x",
+            "/projects/1",
+            "/f/../x",
+        ):
+            with self.subTest(candidate=candidate):
+                response = self.client.get(
+                    "/api/v1/web-form-manifest/", {"start": candidate}
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data["start_url"], "/f/")
+
+
 class OdkAdapterTests(SimpleTestCase):
     @override_settings(ODK_PUBLIC_URL="https://collect.test/")
     @patch("apps.integrations.odk.segno.make")

@@ -4,7 +4,42 @@
 	https_port {$HTTPS_PORT}
 }
 (mandi_webform_routes) {
-	@mandi_webform_pages path /f /f/* /-/ /-/* /enketo-passthrough/* /wf-init-check.js /client-config.json /client-config.js /blank.html
+	handle /f/icon-192.png {
+		rewrite * /android-chrome-192x192.png
+		reverse_proxy central-web:80 {
+			header_up Host {$ODK_DOMAIN}
+		}
+	}
+	handle /f/icon-512.png {
+		rewrite * /android-chrome-512x512.png
+		reverse_proxy central-web:80 {
+			header_up Host {$ODK_DOMAIN}
+		}
+	}
+	handle /f/sw.js {
+		header Cache-Control "no-cache"
+		header Service-Worker-Allowed "/f/"
+		root * /etc/caddy/webforms-pwa
+		rewrite * /sw.js
+		file_server
+	}
+	handle /wf-init-check.js {
+		header Cache-Control "no-cache"
+		root * /etc/caddy/webforms-pwa
+		rewrite * /wf-init-check.js
+		file_server
+	}
+	@mandi_webform_icons path /favicon.ico /favicon-16x16.png /favicon-32x32.png /apple-touch-icon.png
+	handle @mandi_webform_icons {
+		reverse_proxy central-web:80 {
+			header_up Host {$ODK_DOMAIN}
+		}
+	}
+	handle /site.webmanifest {
+		rewrite * /api/v1/web-form-manifest/
+		import /etc/caddy/routes/mandi.caddy
+	}
+	@mandi_webform_pages path /f /f/* /-/ /-/* /enketo-passthrough/* /client-config.json /client-config.js /blank.html
 	handle @mandi_webform_pages {
 		reverse_proxy central-web:80 {
 			header_up Host {$ODK_DOMAIN}

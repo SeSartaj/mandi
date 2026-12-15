@@ -9,7 +9,7 @@ from .schema import Schema
 from .api.checklists import ChecklistDownload
 from .api.accounts import EmployeeDetail, AccessOptions, GroupManagement
 from .api.dashboard import DashboardEmployeeActivity, DashboardSummary
-from .api.collection import CollectionSubmissionReview, CollectionSubmissionCorrection, CollectionSync, CollectionSubmissions, CollectionSubmissionDetail, CollectionSubmissionActivity, CollectorAccess, EmployeeWebFormLinks, CollectionAttachment, CollectionCorrectionAttachment, CollectionProjects, EntitySync, ChecklistQuestions, EstablishmentSubmissionGroups, SubmissionUsers
+from .api.collection import CollectionSubmissionReview, CollectionSubmissionCorrection, CollectionSync, CollectionSubmissions, CollectionSubmissionDetail, CollectionSubmissionActivity, CollectorAccess, EmployeeWebFormLinks, WebFormManifest, CollectionAttachment, CollectionCorrectionAttachment, CollectionProjects, EntitySync, ChecklistQuestions, EstablishmentSubmissionGroups, SubmissionUsers
 
 
 def health(request):
@@ -57,6 +57,7 @@ urlpatterns = [
     path("api/v1/employees/<int:pk>/", EmployeeDetail.as_view()),
     path("api/v1/employees/<int:pk>/collection-access/", CollectorAccess.as_view()),
     path("api/v1/employees/<int:pk>/web-form-links/", EmployeeWebFormLinks.as_view()),
+    path("api/v1/web-form-manifest/", WebFormManifest.as_view()),
     path("api/v1/collection/projects/", CollectionProjects.as_view()),
     path("api/v1/integrations/collection/sync/", CollectionSync.as_view()),
     path("api/v1/integrations/entities/sync/", EntitySync.as_view()),

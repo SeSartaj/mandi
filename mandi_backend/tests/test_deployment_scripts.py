@@ -108,6 +108,26 @@ exit 0
         self.assertIn('"server url": "${CENTRAL_PUBLIC_URL}"', template)
         self.assertIn('"url": "${BASE_URL}/login?next={RETURNURL}"', template)
 
+    def test_web_forms_pwa_manifest_and_service_worker_routes(self):
+        caddyfile = (ROOT / "deploy" / "Caddyfile").read_text()
+        self.assertIn("handle /f/sw.js", caddyfile)
+        self.assertIn("Service-Worker-Allowed", caddyfile)
+        self.assertIn("handle /wf-init-check.js", caddyfile)
+        self.assertIn("handle /site.webmanifest", caddyfile)
+        self.assertIn("rewrite * /api/v1/web-form-manifest/", caddyfile)
+        self.assertIn("handle /f/icon-192.png", caddyfile)
+        self.assertIn("handle /f/icon-512.png", caddyfile)
+        dockerfile = (ROOT / "deploy" / "proxy.Dockerfile").read_text()
+        self.assertIn("COPY webforms-pwa /etc/caddy/webforms-pwa", dockerfile)
+        script = (ROOT / "deploy" / "webforms-pwa" / "wf-init-check.js").read_text()
+        self.assertIn("navigator.serviceWorker", script)
+        self.assertIn("register('/f/sw.js', { scope: '/f/' })", script)
+        self.assertIn("/api/v1/web-form-manifest/", script)
+        worker = (ROOT / "deploy" / "webforms-pwa" / "sw.js").read_text()
+        self.assertIn("CACHE_URLS", worker)
+        self.assertIn("'/v1/'", worker)
+        self.assertIn("offlineNavigationResponse", worker)
+
     def test_setup_generates_secrets_once_and_never_executes_dotenv(self):
         path = self.root / ".env"
         original = path.read_text()
