@@ -341,6 +341,9 @@ class CollectorAccess(APIView):
             )
             checklist_id = serializers.IntegerField(min_value=1, required=False)
             autosend = serializers.ChoiceField(choices=odk.AUTOSEND_MODES, default="off")
+            platform = serializers.ChoiceField(
+                choices=odk.COLLECT_PLATFORMS, default="android"
+            )
 
         values = validated(Input, request.data)
         checklist_ids = values.get("checklist_ids") or (
@@ -354,7 +357,11 @@ class CollectorAccess(APIView):
         try:
             response = Response(
                 collection.provision(
-                    request.user, user, checklist_ids, autosend=values["autosend"]
+                    request.user,
+                    user,
+                    checklist_ids,
+                    autosend=values["autosend"],
+                    platform=values["platform"],
                 ),
                 status=201,
             )

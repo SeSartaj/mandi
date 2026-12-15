@@ -16,6 +16,7 @@ from .submissions import INSPECTION_FINDINGS_GROUP
 
 
 AUTOSEND_MODES = ("off", "wifi_only", "cellular_only", "wifi_and_cellular")
+COLLECT_PLATFORMS = ("android", "ios")
 
 
 def settings_payload(server_url, project_name="Mandi", *, autosend="off"):
@@ -558,7 +559,9 @@ class OdkProvider:
             if not self._missing(exc):
                 raise
 
-    def collector_configuration(self, project_id, token, *, autosend="off"):
+    def collector_configuration(
+        self, project_id, token, *, autosend="off", platform="android"
+    ):
         project_id = str(int(project_id))
         try:
             project_name = (
@@ -567,12 +570,12 @@ class OdkProvider:
             )
         except CollectionError:
             project_name = f"Mandi project {project_id}"
-        # Central's key alphabet includes ! and $, both valid in a URL path.
-        # GIC Collect can escape an already encoded key a second time.
-        url_key = quote(token, safe="!$")
+        # Preserve the original URL format for ODK Collect. GIC Collect can
+        # escape an already encoded key twice, so leave ! and $ literal on iOS.
+        url_key = quote(token, safe="!$" if platform == "ios" else "")
         server_url = f"{settings.ODK_PUBLIC_URL.rstrip('/')}/v1/key/{url_key}/projects/{project_id}"
         return {
             "server_url": server_url,
             "qr": build_settings_qr(server_url, project_name, autosend=autosend),
-            "message": "Scan this QR in ODK Collect, or save the server URL. Mandi does not store the token.",
+            "message": "Scan this QR in your Collect app, or save the server URL. Mandi does not store the token.",
         }

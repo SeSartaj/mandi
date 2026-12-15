@@ -439,7 +439,7 @@ class CollectionWorkflowTests(TestCase):
             {"id": "302", "token": "token-2"},
         ]
         provider.return_value.collector_configuration.side_effect = (
-            lambda project_id, token, *, autosend: {
+            lambda project_id, token, *, autosend, platform: {
                 "server_url": f"https://collect.test/v1/key/{token}/projects/{project_id}"
             }
         )
@@ -486,23 +486,29 @@ class CollectionWorkflowTests(TestCase):
         provider.return_value.collector_configuration.return_value = {
             "server_url": "https://collect.test/v1/key/api-token/projects/1"
         }
-        invalid = self.client.post(
-            f"/api/v1/employees/{worker.pk}/collection-access/",
-            {"checklist_ids": [self.checklist.pk], "autosend": "always"},
-            format="json",
-        )
-        self.assertEqual(invalid.status_code, 400)
-        self.assertIn("autosend", invalid.data)
+        for field, value in [("autosend", "always"), ("platform", "desktop")]:
+            with self.subTest(field=field):
+                invalid = self.client.post(
+                    f"/api/v1/employees/{worker.pk}/collection-access/",
+                    {"checklist_ids": [self.checklist.pk], field: value},
+                    format="json",
+                )
+                self.assertEqual(invalid.status_code, 400)
+                self.assertIn(field, invalid.data)
         provider.assert_not_called()
 
         response = self.client.post(
             f"/api/v1/employees/{worker.pk}/collection-access/",
-            {"checklist_ids": [self.checklist.pk, other.pk], "autosend": "wifi_only"},
+            {
+                "checklist_ids": [self.checklist.pk, other.pk],
+                "autosend": "wifi_only",
+                "platform": "ios",
+            },
             format="json",
         )
         self.assertEqual(response.status_code, 201)
         provider.return_value.collector_configuration.assert_called_once_with(
-            "1", "api-token", autosend="wifi_only"
+            "1", "api-token", autosend="wifi_only", platform="ios"
         )
         self.assertEqual(len(response.data["credentials"]), 1)
         self.assertEqual(len(response.data["credentials"][0]["checklists"]), 2)
@@ -566,18 +572,24 @@ class OdkAdapterTests(SimpleTestCase):
     @override_settings(ODK_PUBLIC_URL="https://collect.test/")
     @patch("apps.integrations.odk.segno.make")
     @patch("apps.integrations.odk.request")
-    def test_collector_qr_preserves_key_characters_and_selected_sending(self, request, make):
+    def test_collector_qr_uses_platform_url_and_selected_sending(self, request, make):
         request.return_value.json.return_value = {"name": "Pharmacy"}
 
-        config = OdkProvider().collector_configuration(
-            "1", "test!key$example", autosend="cellular_only"
-        )
-
-        server_url = "https://collect.test/v1/key/test!key$example/projects/1"
-        self.assertEqual(config["server_url"], server_url)
-        payload = json.loads(zlib.decompress(b64decode(make.call_args.args[0])))
-        self.assertEqual(payload["general"]["server_url"], server_url)
-        self.assertEqual(payload["general"]["autosend"], "cellular_only")
+        cases = [
+            ({}, "test%21key%24example"),
+            ({"platform": "android"}, "test%21key%24example"),
+            ({"platform": "ios"}, "test!key$example"),
+        ]
+        for options, key in cases:
+            with self.subTest(platform=options.get("platform")):
+                config = OdkProvider().collector_configuration(
+                    "1", "test!key$example", autosend="cellular_only", **options
+                )
+                server_url = f"https://collect.test/v1/key/{key}/projects/1"
+                self.assertEqual(config["server_url"], server_url)
+                payload = json.loads(zlib.decompress(b64decode(make.call_args.args[0])))
+                self.assertEqual(payload["general"]["server_url"], server_url)
+                self.assertEqual(payload["general"]["autosend"], "cellular_only")
 
     def test_settings_qr_is_a_png_data_uri(self):
         from apps.integrations.odk import build_settings_qr

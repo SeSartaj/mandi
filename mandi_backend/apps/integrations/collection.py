@@ -437,7 +437,7 @@ def store_remote_submission(deployment, remote):
 
 
 @transaction.atomic
-def provision(actor, user, checklist_ids, *, autosend="off"):
+def provision(actor, user, checklist_ids, *, autosend="off", platform="android"):
     # Scoped managers may hand out collection access to their own team; Central
     # applies the employee's province/type scope as actor properties.
     from apps.accounts.services import employee_within_scope
@@ -559,7 +559,7 @@ def provision(actor, user, checklist_ids, *, autosend="off"):
                 "project_id": int(project_id),
                 "remote_id": remote_id,
                 **adapter.collector_configuration(
-                    project_id, remote["token"], autosend=autosend
+                    project_id, remote["token"], autosend=autosend, platform=platform
                 ),
                 "checklists": [_grant_summary(grant) for grant in created],
             }

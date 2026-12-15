@@ -197,7 +197,10 @@ integration operators receive.
   unique, so Mandi derives a deterministic UUID per establishment and project,
   stores it in `EntityBinding`, and uses that binding to resolve the submitted
   `establishment_id` back to the Mandi record.
-- When issuing a new Collect QR, choose manual sending or auto-send on Wi-Fi,
+- When issuing a new Collect QR, choose **Android (ODK Collect)** or
+  **iPhone (GIC Collect)**. Android is the default. The choice determines the
+  URL format in the QR and the copyable server URL.
+- Choose manual sending or auto-send on Wi-Fi,
   mobile data, or either. Manual sending is the default. This setting applies to
   all checklists in the QR's project. For projects already configured on a
   phone, change **Auto send** in Collect's project settings. Set

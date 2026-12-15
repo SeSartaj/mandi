@@ -62,6 +62,7 @@ export function CollectAccessSection({
     [accessibleChecklistIds, employee.allowed_checklists],
   );
   const [selected, setSelected] = useState<number[]>([]);
+  const [platform, setPlatform] = useState("android");
   const [autosend, setAutosend] = useState("off");
   const [newCredentials, setNewCredentials] = useState<NewCollectorCredential[]>([]);
   const [added, setAdded] = useState<GrantSummary[]>([]);
@@ -156,7 +157,7 @@ export function CollectAccessSection({
           provisionResult = (
             await api.post<ProvisionResult>(`/employees/${employee.id}/collection-access/`, {
               checklist_ids: selectedInScope,
-              ...(createsQr ? { autosend } : {}),
+              ...(createsQr ? { platform, autosend } : {}),
             })
           ).data;
         } catch (requestError) {
@@ -185,6 +186,7 @@ export function CollectAccessSection({
         client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
       }
       setSelected([]);
+      setPlatform("android");
       setAutosend("off");
     },
     onError: (requestError) => {
@@ -374,22 +376,36 @@ export function CollectAccessSection({
           <div className="flex flex-wrap items-end justify-end gap-3">
             {createsQr ? (
               <div className="me-auto space-y-1">
-                <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                  {t("Submission sending")}
-                  <select
-                    className="bg-background rounded-md border px-3 py-2 text-sm"
-                    disabled={applyAccess.isPending}
-                    value={autosend}
-                    onChange={(event) => setAutosend(event.target.value)}
-                    aria-describedby={`odk-sending-help-${employee.id}`}
-                  >
-                    {AUTOSEND_OPTIONS.map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {t(label)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                    {t("Collector app")}
+                    <select
+                      className="bg-background rounded-md border px-3 py-2 text-sm"
+                      disabled={applyAccess.isPending}
+                      value={platform}
+                      onChange={(event) => setPlatform(event.target.value)}
+                    >
+                      <option value="android">{t("Android (ODK Collect)")}</option>
+                      <option value="ios">{t("iPhone (GIC Collect)")}</option>
+                    </select>
+                  </label>
+                  <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                    {t("Submission sending")}
+                    <select
+                      className="bg-background rounded-md border px-3 py-2 text-sm"
+                      disabled={applyAccess.isPending}
+                      value={autosend}
+                      onChange={(event) => setAutosend(event.target.value)}
+                      aria-describedby={`odk-sending-help-${employee.id}`}
+                    >
+                      {AUTOSEND_OPTIONS.map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {t(label)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <p id={`odk-sending-help-${employee.id}`} className="text-muted-foreground text-xs">
                   {t("Applies to all checklists in each new QR's project.")}
                 </p>
