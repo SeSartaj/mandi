@@ -420,7 +420,11 @@ services:
       SUPPORT_EMAIL: ${SYSADMIN_EMAIL:-admin@example.invalid}
       HTTPS_PORT: ${HTTPS_PORT:-8443}
       NODE_EXTRA_CA_CERTS: /etc/mandi-ca/root.crt
-    volumes: [central_secrets:/etc/secrets, public_ca:/etc/mandi-ca:ro]
+      CENTRAL_PUBLIC_URL: ${PUBLIC_COLLECTION_URL:?Set PUBLIC_COLLECTION_URL in .env}
+    volumes:
+      - central_secrets:/etc/secrets
+      - public_ca:/etc/mandi-ca:ro
+      - ./deploy/central/enketo-config.json.template:/srv/src/enketo/packages/enketo-express/config/config.json.template:ro
     networks:
       central:
         aliases: [enketo]

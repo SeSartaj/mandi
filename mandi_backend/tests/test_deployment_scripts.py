@@ -93,6 +93,20 @@ exit 0
             compose,
         )
 
+    def test_enketo_linked_server_uses_public_collection_url(self):
+        compose = (ROOT / "compose.yml").read_text()
+        self.assertIn(
+            "CENTRAL_PUBLIC_URL: ${PUBLIC_COLLECTION_URL:?Set PUBLIC_COLLECTION_URL in .env}",
+            compose,
+        )
+        self.assertIn(
+            "./deploy/central/enketo-config.json.template:/srv/src/enketo/packages/enketo-express/config/config.json.template:ro",
+            compose,
+        )
+        template = (ROOT / "deploy" / "central" / "enketo-config.json.template").read_text()
+        self.assertIn('"server url": "${CENTRAL_PUBLIC_URL}"', template)
+        self.assertIn('"url": "${BASE_URL}/login?next={RETURNURL}"', template)
+
     def test_setup_generates_secrets_once_and_never_executes_dotenv(self):
         path = self.root / ".env"
         original = path.read_text()
