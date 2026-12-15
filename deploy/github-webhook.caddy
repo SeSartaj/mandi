@@ -1,2 +1,6 @@
 # Installed into the persistent Caddy routes volume as github-webhook.caddy.
-reverse_proxy /hooks/github/deploy deploy-webhook:8081
+# Keep this as a handle block: Caddy sorts handle before a bare reverse_proxy,
+# so a standalone reverse_proxy route would be shadowed by the catch-all handle.
+handle /hooks/github/deploy {
+	reverse_proxy deploy-webhook:8081
+}

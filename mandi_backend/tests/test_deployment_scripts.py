@@ -66,6 +66,16 @@ exit 0
         self.assertEqual(caddyfile.count("handle /v1/*"), 2)
         self.assertIn("reverse_proxy central-service:8383", caddyfile)
 
+    def test_github_webhook_route_precedes_the_frontend_catch_all(self):
+        route = (ROOT / "deploy" / "github-webhook.caddy").read_text()
+        self.assertIn("handle /hooks/github/deploy", route)
+        self.assertIn("reverse_proxy deploy-webhook:8081", route)
+        caddyfile = (ROOT / "deploy" / "Caddyfile").read_text()
+        imports = [line for line in caddyfile.splitlines() if "github-webhook" in line]
+        self.assertEqual(len(imports), 2)
+        for line in imports:
+            self.assertTrue(line.strip().startswith("import "))
+
     def test_setup_generates_secrets_once_and_never_executes_dotenv(self):
         path = self.root / ".env"
         original = path.read_text()
