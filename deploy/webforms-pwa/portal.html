@@ -344,6 +344,11 @@
             waitingBadge: 'Waiting for connection',
             updatedLabel: 'Updated {time}',
             sendFailed: 'Could not send. Try again.',
+            queuedFailed: 'Needs attention',
+            queuedRetry: 'Retry upload',
+            queuedDelete: 'Delete saved form',
+            queuedDeleteConfirm: 'Delete this saved form? It will not be uploaded.',
+            queuedDeletedToast: 'Saved form deleted.',
             sent: 'Form sent.',
             queued: 'Saved — will send when connected.',
             flush: 'Check connection',
@@ -391,6 +396,11 @@
             waitingBadge: 'در انتظار اتصال',
             updatedLabel: 'به‌روزرسانی {time}',
             sendFailed: 'ارسال ممکن نشد. دوباره تلاش کنید.',
+            queuedFailed: 'نیاز به بررسی',
+            queuedRetry: 'تلاش دوباره ارسال',
+            queuedDelete: 'حذف فورم ذخیره‌شده',
+            queuedDeleteConfirm: 'این فورم ذخیره‌شده حذف شود؟ ارسال نمی‌شود.',
+            queuedDeletedToast: 'فورم ذخیره‌شده حذف شد.',
             sent: 'فورم ارسال شد.',
             queued: 'ذخیره شد — با برگشت اتصال ارسال می‌شود.',
             flush: 'بررسی اتصال',
@@ -438,6 +448,11 @@
             waitingBadge: 'د اتصال په تمه',
             updatedLabel: 'تازه شو {time}',
             sendFailed: 'لېږل نشو. بیا هڅه وکړئ.',
+            queuedFailed: 'پاملرنې ته اړتیا',
+            queuedRetry: 'بیا لېږل هڅه کړئ',
+            queuedDelete: 'خوندي شوې فورمه ړنګول',
+            queuedDeleteConfirm: 'دا خوندي شوې فورمه ړنګه شي؟ نه به ولېږل شي.',
+            queuedDeletedToast: 'خوندي شوې فورمه ړنګه شوه.',
             sent: 'فورمه ولېږل شوه.',
             queued: 'خوندي شوه — د اتصال په راتلو سره به ولېږل شي.',
             flush: 'اتصال وګورئ',
@@ -481,7 +496,8 @@
           drafts: [],
           queued: [],
           outboxSig: '',
-          bgSig: ''
+          bgSig: '',
+          lastQueueFlushAt: 0
         };
 
         var els = {
@@ -1054,21 +1070,31 @@
           name.textContent = form ? form.checklist_name : (t('queuedGroup') + ' — ' + entry.xmlFormId);
           top.appendChild(name);
           var badge = document.createElement('span');
-          badge.className = 'badge needs';
-          badge.textContent = t('queuedGroup');
+          badge.className = 'badge ' + (entry.permanent ? 'needs' : 'ready');
+          badge.textContent = entry.permanent ? t('queuedFailed') : t('queuedGroup');
           top.appendChild(badge);
           item.appendChild(top);
           var detail = document.createElement('div');
           detail.className = 'outbox-item-meta';
-          detail.textContent = t('waitingDetail') +
+          detail.textContent = (entry.permanent ? entry.lastError || t('queuedFailed') : t('waitingDetail')) +
             (entry.createdAt ? ' · ' + formatDraftTime(entry.createdAt) : '');
           item.appendChild(detail);
-          if (entry.lastError) {
+          if (entry.lastError && !entry.permanent) {
             var error = document.createElement('div');
             error.className = 'outbox-item-error';
             error.textContent = entry.lastError;
             item.appendChild(error);
           }
+          var actions = document.createElement('div');
+          actions.className = 'outbox-actions';
+          actions.appendChild(makeOutboxButton(t('queuedRetry'), 'primary', function (event) {
+            if (event && event.currentTarget) event.currentTarget.disabled = true;
+            portalRetryQueued(entry);
+          }));
+          actions.appendChild(makeOutboxButton(t('queuedDelete'), 'danger', function () {
+            portalDeleteQueued(entry);
+          }));
+          item.appendChild(actions);
           return item;
         }
 
@@ -1160,7 +1186,16 @@
               ];
             }),
             queued: state.queued.map(function (entry) {
-              return [entry.id, entry.attempts, entry.lastError, entry.createdAt];
+              return [
+                entry.id,
+                entry.ids ? entry.ids.join(',') : '',
+                entry.kind,
+                entry.permanent,
+                entry.attempts,
+                entry.lastError,
+                entry.createdAt,
+                entry.attachmentNames ? entry.attachmentNames.join(',') : ''
+              ];
             })
           });
           if (sig !== state.outboxSig) {
@@ -1169,6 +1204,13 @@
           }
           updateFormDraftFlags();
           ensureBackgroundSend(false);
+          if (state.queued.length && navigator.onLine !== false) {
+            var hasTransient = state.queued.some(function (entry) { return !entry.permanent; });
+            if (hasTransient && Date.now() - state.lastQueueFlushAt > 10000) {
+              state.lastQueueFlushAt = Date.now();
+              try { window.MandiDrafts.requestFlush(false); } catch (e) {}
+            }
+          }
         }
 
         async function portalSendDraft(draft, button) {
@@ -1217,6 +1259,26 @@
             window.MandiDrafts.notifyChanged();
           }
           toast(t('deletedToast'));
+          await refreshOutbox();
+        }
+
+        async function portalRetryQueued(entry) {
+          if (!window.MandiDrafts) return;
+          try { window.MandiDrafts.requestFlush(true); } catch (e) {}
+          setTimeout(function () { refreshOutbox(); }, 1200);
+        }
+
+        async function portalDeleteQueued(entry) {
+          if (!window.MandiDrafts) return;
+          if (!window.confirm(t('queuedDeleteConfirm'))) return;
+          var ids = entry && entry.ids && entry.ids.length ? entry.ids : [entry && entry.id];
+          try {
+            if (window.MandiDrafts.deleteQueued) await window.MandiDrafts.deleteQueued(ids);
+            else throw new Error('deleteQueued unavailable');
+            toast(t('queuedDeletedToast'));
+          } catch (err) {
+            toast(t('sendFailed'));
+          }
           await refreshOutbox();
         }
 
@@ -1516,7 +1578,7 @@
         els.flushBtn.addEventListener('click', function () {
           if (!window.MandiDrafts) return;
           els.flushBtn.disabled = true;
-          window.MandiDrafts.requestFlush();
+          window.MandiDrafts.requestFlush(true);
           ensureBackgroundSend(true);
           setTimeout(function () {
             els.flushBtn.disabled = false;

@@ -339,12 +339,39 @@ async function handleSubmissionRequest(request) {
 
 let flushing = false;
 
-async function flushQueue() {
-  if (flushing || self.navigator.onLine === false) return;
+function isPermanentQueueStatus(status) {
+  return status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429;
+}
+
+async function responseDetail(response) {
+  try {
+    const text = await response.text();
+    if (!text) return '';
+    try {
+      const payload = JSON.parse(text);
+      return String(payload.message || payload.error || '').slice(0, 180);
+    } catch (error) {
+      return text.slice(0, 180);
+    }
+  } catch (error) {
+    return '';
+  }
+}
+
+async function flushQueue(force) {
+  if (flushing || self.navigator.onLine === false) return false;
   flushing = true;
+  let retry = false;
   try {
     const items = await queueList();
+    const blocked = new Set();
     for (const item of items) {
+      const key = item.submissionKey || ('id:' + item.id);
+      if (blocked.has(key)) continue;
+      if (item.permanent && !force) {
+        blocked.add(key);
+        continue;
+      }
       let response;
       try {
         response = await fetch(item.url, {
@@ -356,25 +383,42 @@ async function flushQueue() {
         });
       } catch (error) {
         item.attempts = (item.attempts || 0) + 1;
-        item.lastError = String(error);
+        item.lastAttemptAt = Date.now();
+        item.lastError = 'Waiting for connection';
+        item.permanent = false;
         await queueUpdate(item);
+        retry = true;
         break;
       }
       if (response.ok || response.status === 409) {
         await queueDelete(item.id);
         continue;
       }
+      const detail = await responseDetail(response);
+      const status = response.status;
       item.attempts = (item.attempts || 0) + 1;
-      item.lastError = 'HTTP ' + response.status;
+      item.lastAttemptAt = Date.now();
+      item.lastError = 'HTTP ' + status + (detail ? ': ' + detail : '');
+      item.permanent = isPermanentQueueStatus(status);
       await queueUpdate(item);
+      if (item.permanent) {
+        blocked.add(key);
+        continue;
+      }
+      retry = true;
       break;
     }
+    if (!retry) {
+      const remaining = await queueList();
+      retry = remaining.some((item) => !item.permanent);
+    }
   } catch (error) {
-    // Queue storage or network failure; retry on the next trigger.
+    retry = true;
   } finally {
     flushing = false;
     await notifyClients('QUEUE_UPDATED');
   }
+  return retry;
 }
 
 let flushingDrafts = false;
@@ -417,12 +461,19 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('sync', (event) => {
-  if (event.tag === SYNC_TAG) event.waitUntil(flushQueue());
+  if (event.tag === SYNC_TAG) {
+    event.waitUntil(
+      flushQueue(false).then((retry) => {
+        if (retry) throw new Error('Offline queue upload failed');
+      }),
+    );
+  }
   if (event.tag === DRAFT_SYNC_TAG) event.waitUntil(flushDrafts());
 });
 
 self.addEventListener('periodicsync', (event) => {
   if (event.tag === DRAFT_SYNC_TAG) event.waitUntil(flushDrafts());
+  if (event.tag === SYNC_TAG) event.waitUntil(flushQueue(false));
 });
 
 self.addEventListener('online', () => {
@@ -437,7 +488,7 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (data.type === 'FLUSH_QUEUE') {
-    event.waitUntil(flushQueue());
+    event.waitUntil(flushQueue(!!data.force));
     return;
   }
   if (data.type === 'FLUSH_DRAFTS') {

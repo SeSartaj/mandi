@@ -711,33 +711,91 @@
     } finally {
       if (db) db.close();
     }
-    var queued = [];
+    var groups = {};
     for (var i = 0; i < rows.length; i += 1) {
       var item = rows[i];
       var pathname = '';
       try { pathname = new URL(item.url, global.location.origin).pathname; } catch (error) { continue; }
-      var match = pathname.match(/^\/v1\/projects\/(\d+)\/forms\/([^/]+)\/(?:draft\/)?submissions\/?$/);
+      var primary = pathname.match(/^\/v1\/projects\/(\d+)\/forms\/([^/]+)\/(?:draft\/)?submissions\/?$/);
+      var attachment = pathname.match(
+        /^\/v1\/projects\/(\d+)\/forms\/([^/]+)\/(?:draft\/)?submissions\/([^/]+)\/attachments\/([^/]+)\/?$/
+      );
+      var match = primary || attachment;
       if (!match) continue;
-      queued.push({
-        id: item.id,
-        submissionKey: item.submissionKey || '',
-        projectId: match[1],
-        xmlFormId: decodeURIComponent(match[2]),
-        instanceId: item.instanceId || '',
-        createdAt: item.createdAt || 0,
-        attempts: item.attempts || 0,
-        lastError: item.lastError || ''
-      });
+      var key = item.submissionKey || ('id:' + item.id);
+      var entry = groups[key];
+      if (!entry) {
+        entry = {
+          id: item.id,
+          ids: [],
+          kind: attachment ? 'attachment' : 'primary',
+          attachmentNames: [],
+          submissionKey: item.submissionKey || '',
+          projectId: match[1],
+          xmlFormId: decodeURIComponent(match[2]),
+          instanceId: item.instanceId || '',
+          createdAt: item.createdAt || 0,
+          attempts: 0,
+          lastAttemptAt: 0,
+          lastError: '',
+          permanent: false
+        };
+        groups[key] = entry;
+      }
+      entry.ids.push(item.id);
+      if (!primary) entry.id = entry.id;
+      if (primary) {
+        entry.id = item.id;
+        entry.kind = 'primary';
+      }
+      if (attachment) {
+        var attachmentName = decodeURIComponent(attachment[4]);
+        if (entry.attachmentNames.indexOf(attachmentName) < 0) {
+          entry.attachmentNames.push(attachmentName);
+        }
+      }
+      if (!entry.instanceId) {
+        entry.instanceId = item.instanceId || (attachment ? decodeURIComponent(attachment[3]) : '');
+      }
+      if (item.createdAt && (!entry.createdAt || item.createdAt < entry.createdAt)) {
+        entry.createdAt = item.createdAt;
+      }
+      entry.attempts = Math.max(entry.attempts, item.attempts || 0);
+      entry.lastAttemptAt = Math.max(entry.lastAttemptAt, item.lastAttemptAt || 0);
+      if (item.lastError) entry.lastError = item.lastError;
+      if (item.permanent) entry.permanent = true;
     }
+    var queued = Object.keys(groups).map(function (key) { return groups[key]; });
     return queued.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
   }
 
-  function requestFlush() {
+  async function deleteQueued(ids) {
+    var list = Array.isArray(ids) ? ids : [ids];
+    list = list.filter(function (id) { return id != null; });
+    if (!list.length) return false;
+    var db;
+    try {
+      db = await openQueueDb();
+      var tx = db.transaction(QUEUE_STORE, 'readwrite');
+      var done = txDone(tx);
+      var store = tx.objectStore(QUEUE_STORE);
+      for (var i = 0; i < list.length; i += 1) store.delete(list[i]);
+      await done;
+      notifyChanged();
+      return true;
+    } catch (error) {
+      return false;
+    } finally {
+      if (db) db.close();
+    }
+  }
+
+  function requestFlush(force) {
     try {
       if (!global.navigator.serviceWorker) return;
       global.navigator.serviceWorker.ready.then(function (registration) {
         var worker = registration.active || registration.waiting || registration.installing;
-        if (worker) worker.postMessage({ type: 'FLUSH_QUEUE' });
+        if (worker) worker.postMessage({ type: 'FLUSH_QUEUE', force: !!force });
       }).catch(function () { /* no worker */ });
     } catch (error) {
       // Best-effort.
@@ -760,6 +818,7 @@
     registerBackgroundSend: registerBackgroundSend,
     getDeviceId: deviceId,
     listQueued: listQueued,
+    deleteQueued: deleteQueued,
     requestFlush: requestFlush,
     parseInstanceId: parseInstanceId
   };

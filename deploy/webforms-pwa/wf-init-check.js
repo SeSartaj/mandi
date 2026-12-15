@@ -60,7 +60,7 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
       });
     }
 
-    function queuedCount() {
+    function queueSummary() {
       return openQueueDb()
         .then(function (db) {
           return new Promise(function (resolve) {
@@ -70,37 +70,47 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
               listRequest.onsuccess = function () {
                 var items = listRequest.result || [];
                 var keys = {};
+                var error = '';
+                var permanent = false;
+                var lastAttemptAt = 0;
                 for (var i = 0; i < items.length; i++) {
                   var item = items[i];
                   keys[item.submissionKey || 'id:' + item.id] = true;
+                  if (item.permanent) permanent = true;
+                  if (item.lastError && (item.lastAttemptAt || 0) >= lastAttemptAt) {
+                    error = item.lastError;
+                    lastAttemptAt = item.lastAttemptAt || 0;
+                  }
                 }
-                resolve(Object.keys(keys).length);
+                resolve({ count: Object.keys(keys).length, error: error, permanent: permanent });
               };
               listRequest.onerror = function () {
-                resolve(0);
+                resolve({ count: 0, error: '', permanent: false });
               };
               tx.oncomplete = function () {
                 db.close();
               };
               tx.onerror = function () {
                 db.close();
-                resolve(0);
+                resolve({ count: 0, error: '', permanent: false });
               };
             } catch (error) {
               db.close();
-              resolve(0);
+              resolve({ count: 0, error: '', permanent: false });
             }
           });
         })
         .catch(function () {
-          return 0;
+          return { count: 0, error: '', permanent: false };
         });
     }
 
     var queueBanner = null;
     var flushRequested = false;
 
-    function queueText(count) {
+    function queueText(summary, online) {
+      var count = summary.count;
+      var error = summary.error || '';
       var locale = 'en';
       try {
         var saved = localStorage.getItem('odk-web-forms-locale');
@@ -108,42 +118,80 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
       } catch (error) {
         // Use English fallback.
       }
-      if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
+      if (!online) {
+        if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
+          return count === 1
+            ? '۱ فورم آفلاین ذخیره شد — با برگشت اتصال به صورت خودکار ارسال می‌شود.'
+            : count +
+                ' فورم آفلاین ذخیره شد — با برگشت اتصال به صورت خودکار ارسال می‌شود.';
+        }
+        if (locale.indexOf('ps') === 0) {
+          return count === 1
+            ? '۱ فورمه آفلاین خوندي شوه — د اتصال په راتلو سره به اتومات لېږدل شي.'
+            : count +
+                ' فورمې آفلاین خوندي شوې — د اتصال په راتلو سره به اتومات لېږدل شي.';
+        }
         return count === 1
-          ? '۱ فورم آفلاین ذخیره شد — با برگشت اتصال به صورت خودکار ارسال می‌شود.'
-          : count +
-              ' فورم آفلاین ذخیره شد — با برگشت اتصال به صورت خودکار ارسال می‌شود.';
+          ? '1 form saved offline — it will upload automatically when connected.'
+          : count + ' forms saved offline — they will upload automatically when connected.';
+      }
+      if (summary.permanent) {
+        if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
+          return (count === 1 ? '۱ فورم' : count + ' فورم') + ' ارسال نشد: ' + error +
+            '. برای تلاش دوباره ضربه بزنید یا «فورم‌های من» را باز کنید.';
+        }
+        if (locale.indexOf('ps') === 0) {
+          return (count === 1 ? '۱ فورمه' : count + ' فورمې') + ' ولېږل نشوه: ' + error +
+            '. د بیا هڅې لپاره یې کېکاږه او یا «زما فورمې» خلاصه کړه.';
+        }
+        return (count === 1 ? '1 form' : count + ' forms') +
+          ' could not be uploaded: ' + error + '. Tap to retry or open My Forms.';
+      }
+      if (error) {
+        if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
+          return (count === 1 ? '۱ فورم' : count + ' فورم') + ' در انتظار ارسال است (' + error +
+            '). برای تلاش دوباره ضربه بزنید.';
+        }
+        if (locale.indexOf('ps') === 0) {
+          return (count === 1 ? '۱ فورمه' : count + ' فورمې') + ' د لېږلو په تمه ده (' + error +
+            '). د بیا هڅې لپاره یې کېکاږه.';
+        }
+        return (count === 1 ? '1 saved form is' : count + ' saved forms are') +
+          ' waiting to upload (' + error + '). Tap to retry.';
+      }
+      if (locale.indexOf('fa') === 0 || locale.indexOf('prs') === 0) {
+        return (count === 1 ? '۱ فورم ذخیره‌شده' : count + ' فورم ذخیره‌شده') + ' در حال ارسال است…';
       }
       if (locale.indexOf('ps') === 0) {
-        return count === 1
-          ? '۱ فورمه آفلاین خوندي شوه — د اتصال په راتلو سره به اتومات لېږدل شي.'
-          : count +
-              ' فورمې آفلاین خوندي شوې — د اتصال په راتلو سره به اتومات لېږدل شي.';
+        return (count === 1 ? '۱ خوندي شوې فورمه' : count + ' خوندي شوې فورمې') + ' لېږل کېږي…';
       }
-      return count === 1
-        ? '1 form saved offline — it will upload automatically when connected.'
-        : count + ' forms saved offline — they will upload automatically when connected.';
+      return (count === 1 ? 'Uploading 1 saved form…' : 'Uploading ' + count + ' saved forms…');
     }
 
     function refreshQueueBanner() {
-      queuedCount().then(function (count) {
-        if (count > 0 && navigator.onLine !== false && !flushRequested) {
+      queueSummary().then(function (summary) {
+        var online = navigator.onLine !== false;
+        if (summary.count > 0 && online && !summary.permanent && !flushRequested) {
           flushRequested = true;
           postToWorker({ type: 'FLUSH_QUEUE' });
           setTimeout(function () {
             flushRequested = false;
           }, 10000);
         }
-        if (count > 0) {
+        if (summary.count > 0) {
           if (!queueBanner) {
             queueBanner = document.createElement('div');
             queueBanner.id = 'mandi-offline-queue';
             queueBanner.setAttribute('role', 'status');
             queueBanner.style.cssText =
-              'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:99999;background:#143c35;color:#fff;padding:10px 16px;border-radius:999px;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.25);max-width:calc(100vw - 32px);text-align:center;';
+              'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:99999;background:#143c35;color:#fff;padding:10px 16px;border-radius:999px;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.25);max-width:calc(100vw - 32px);text-align:center;cursor:pointer;';
+            queueBanner.addEventListener('click', function () {
+              postToWorker({ type: 'FLUSH_QUEUE', force: true });
+              setTimeout(refreshQueueBanner, 800);
+            });
             document.body.appendChild(queueBanner);
           }
-          queueBanner.textContent = queueText(count);
+          queueBanner.textContent = queueText(summary, online);
           queueBanner.style.display = 'block';
         } else if (queueBanner) {
           queueBanner.style.display = 'none';
@@ -220,6 +268,15 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
     navigator.serviceWorker
       .register('/f/sw.js', { scope: '/f/' })
       .then(function (registration) {
+        try {
+          if (registration.periodicSync && registration.periodicSync.register) {
+            Promise.resolve(
+              registration.periodicSync.register('mandi-submit-queue', { minInterval: 15 * 60 * 1000 })
+            ).catch(function () {});
+          }
+        } catch (error) {
+          // Periodic Background Sync is optional.
+        }
         function cacheLoadedResources() {
           var worker =
             registration.active || registration.waiting || registration.installing;
