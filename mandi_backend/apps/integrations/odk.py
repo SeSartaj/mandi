@@ -559,6 +559,46 @@ class OdkProvider:
             if not self._missing(exc):
                 raise
 
+    def web_form_info(self, deployment):
+        """Return the Central form metadata needed to build web-form links."""
+        return request(
+            "GET", form_path(deployment.project_id, deployment.form_id)
+        ).json()
+
+    def create_public_link(self, deployment, display_name, properties=None):
+        payload = {"displayName": display_name, "once": False}
+        if properties:
+            payload["properties"] = properties
+        return request(
+            "POST",
+            form_path(deployment.project_id, deployment.form_id) + "/public-links",
+            json=payload,
+        ).json()
+
+    def get_public_link(self, deployment, remote_id):
+        try:
+            return request(
+                "GET",
+                form_path(deployment.project_id, deployment.form_id)
+                + f"/public-links/{quote(str(remote_id), safe='')}",
+                headers={"X-Extended-Metadata": "true"},
+            ).json()
+        except CollectionError as exc:
+            if self._missing(exc):
+                return None
+            raise
+
+    def delete_public_link(self, deployment, remote_id):
+        try:
+            request(
+                "DELETE",
+                form_path(deployment.project_id, deployment.form_id)
+                + f"/public-links/{quote(str(remote_id), safe='')}",
+            )
+        except CollectionError as exc:
+            if not self._missing(exc):
+                raise
+
     def collector_configuration(
         self, project_id, token, *, autosend="off", platform="android"
     ):

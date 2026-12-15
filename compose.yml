@@ -239,7 +239,7 @@ services:
       edge:
         aliases: ['${MANDI_DOMAIN:-mandi.localhost}']
       central:
-        aliases: ['${ODK_DOMAIN:-collect.localhost}']
+        aliases: ['${ODK_DOMAIN:-collect.localhost}', '${MANDI_DOMAIN:-mandi.localhost}']
     healthcheck:
       test: [CMD-SHELL, 'wget -q -O /dev/null http://127.0.0.1:2019/config/ && { test "$$TLS_ISSUER" != internal || test -s /data/caddy/pki/authorities/local/root.crt; }']
       interval: 2s

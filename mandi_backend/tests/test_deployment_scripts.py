@@ -76,6 +76,23 @@ exit 0
         for line in imports:
             self.assertTrue(line.strip().startswith("import "))
 
+    def test_public_domain_serves_web_forms_and_internal_enketo_route(self):
+        caddyfile = (ROOT / "deploy" / "Caddyfile").read_text()
+        self.assertEqual(caddyfile.count("import mandi_webform_routes"), 2)
+        self.assertIn("@mandi_webform_pages path /f /f/*", caddyfile)
+        self.assertIn("reverse_proxy central-web:80", caddyfile)
+        self.assertIn("header_up Host {$ODK_DOMAIN}", caddyfile)
+        self.assertIn("path_regexp ^/assets/(forms/", caddyfile)
+        self.assertIn("import /etc/caddy/routes/internal.caddy", caddyfile)
+        entrypoint = (ROOT / "deploy" / "proxy-entrypoint.sh").read_text()
+        self.assertIn("https://${MANDI_DOMAIN:-mandi.localhost}:443", entrypoint)
+        self.assertIn("reverse_proxy central-service:8383", entrypoint)
+        compose = (ROOT / "compose.yml").read_text()
+        self.assertIn(
+            "aliases: ['${ODK_DOMAIN:-collect.localhost}', '${MANDI_DOMAIN:-mandi.localhost}']",
+            compose,
+        )
+
     def test_setup_generates_secrets_once_and_never_executes_dotenv(self):
         path = self.root / ".env"
         original = path.read_text()

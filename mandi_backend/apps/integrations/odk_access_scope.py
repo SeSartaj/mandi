@@ -153,6 +153,60 @@ def configure_project_access(project_id, dataset, slot_count=1, *, ensure_existi
         return True
 
 
+def _ensure_scope_slots(project_id, path, count, needed):
+    """Expand the Central access filter when a user needs more scope slots."""
+    from .providers import CollectionError
+    base = f"projects/{int(project_id)}"
+    names = [f"{SLOT_PREFIX}{n}" for n in range(count + 1, needed + 1)]
+    existing = {p["name"] for p in _request("GET", f"{base}/actor-properties").json()}
+    if existing.intersection(names):
+        raise CollectionError("Unmanaged reserved scope properties exist in Central.")
+    _ensure_actor_properties(project_id, names)
+    _request("PATCH", path, json={"accessFilter": {"type": "property", "rules": _rules(needed)}})
+    count = _slot_count(_request("GET", path).json())
+    if count != needed:
+        raise CollectionError("Central did not save the expected access policy.")
+    return count
+
+
+def _scope_properties(count, keys):
+    properties = {GLOBAL_ACTOR_PROPERTY: GLOBAL_SCOPE_VALUE if keys is None else None}
+    properties.update({
+        f"{SLOT_PREFIX}{n}": (keys[n - 1] if keys is not None and n <= len(keys) else None)
+        for n in range(1, count + 1)
+    })
+    return properties
+
+
+def public_link_scope_properties(project_id, dataset, user):
+    """Return non-null Central actor properties for an employee web form link."""
+    from django.db import transaction, connection
+    from .providers import CollectionError
+    if not dataset:
+        return {}
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [1296125508, int(project_id)])
+        path = _base(project_id, dataset)
+        meta = _request("GET", path).json()
+        if not isinstance(meta.get("accessFilter"), dict):
+            if meta.get("ownerOnly"):
+                raise CollectionError("The Entity List is owner-only; a web form link cannot read it.")
+            if user.has_establishment_restrictions and not user.is_superuser:
+                raise CollectionError("Configure Central Entity access before provisioning restricted users.")
+            return {}
+        count = _slot_count(meta)
+        keys = permitted_scope_keys(user)
+        needed = max(1, len(keys or []))
+        if needed > count:
+            count = _ensure_scope_slots(project_id, path, count, needed)
+        return {
+            name: value
+            for name, value in _scope_properties(count, keys).items()
+            if value is not None
+        }
+
+
 def assign_collector_scope(project_id, dataset, remote_id, user):
     """Apply user scope before assigning any forms to a Central app user."""
     from django.db import transaction, connection
@@ -167,19 +221,8 @@ def assign_collector_scope(project_id, dataset, remote_id, user):
         keys = permitted_scope_keys(user)
         needed = max(1, len(keys or []))
         if needed > count:
-            # Never adopt pre-existing unfiltered property names: another actor
-            # could already possess a value and gain access when the rule is added.
-            names = [f"{SLOT_PREFIX}{n}" for n in range(count + 1, needed + 1)]
-            existing = {p["name"] for p in _request("GET", f"{base}/actor-properties").json()}
-            if existing.intersection(names):
-                raise CollectionError("Unmanaged reserved scope properties exist in Central.")
-            _ensure_actor_properties(project_id, names)
-            _request("PATCH", path, json={"accessFilter": {"type": "property", "rules": _rules(needed)}})
-            count = _slot_count(_request("GET", path).json())
-            if count != needed:
-                raise CollectionError("Central did not save the expected access policy.")
-        properties = {GLOBAL_ACTOR_PROPERTY: GLOBAL_SCOPE_VALUE if keys is None else None}
-        properties.update({f"{SLOT_PREFIX}{n}": (keys[n-1] if keys is not None and n <= len(keys) else None) for n in range(1, count + 1)})
+            count = _ensure_scope_slots(project_id, path, count, needed)
+        properties = _scope_properties(count, keys)
         result = _request("PATCH", f"{base}/app-users/{int(remote_id)}", json={"properties": properties}).json()
         saved = result.get("properties") or {}
         if any(saved.get(k) != v for k, v in properties.items() if v is not None) or any(saved.get(k) for k, v in properties.items() if v is None):

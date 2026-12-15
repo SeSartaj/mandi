@@ -2,8 +2,8 @@ import json
 import math
 
 from apps.accounts.services import require, scope_checklists
-from apps.integrations import collection, odk
-from apps.integrations.models import CollectionSubmission, CollectorGrant
+from apps.integrations import collection, odk, web_forms
+from apps.integrations.models import CollectionSubmission, CollectorGrant, WebFormLink
 from apps.integrations.providers import CollectionError, provider
 from apps.integrations.submissions import (
     INSPECTION_FINDINGS_GATE,
@@ -387,6 +387,94 @@ class CollectorAccess(APIView):
         except CollectionError as exc:
             raise ValidationError(str(exc)) from exc
         return Response(status=204)
+
+
+class EmployeeWebFormLinks(APIView):
+    def _grants(self, request, pk, checklist_ids=None):
+        grants = scope_checklists(
+            request.user,
+            CollectorGrant.objects.filter(user_id=pk, active=True),
+            "deployment__checklist_id",
+        ).select_related("deployment__checklist")
+        if checklist_ids is not None:
+            grants = grants.filter(deployment__checklist_id__in=checklist_ids)
+        return grants.order_by(
+            "deployment__project_id", "deployment__checklist__name"
+        )
+
+    def _entries(self, user_id, grants):
+        grants = list(grants)
+        links = {
+            link.deployment_id: link
+            for link in WebFormLink.objects.filter(
+                user_id=user_id,
+                active=True,
+                deployment_id__in=[grant.deployment_id for grant in grants],
+            )
+        }
+        return [
+            web_forms.link_entry(grant.deployment, links.get(grant.deployment_id))
+            for grant in grants
+        ]
+
+    def get(self, request, pk):
+        require(request.user, "accounts.change_user")
+        response = Response(self._entries(pk, self._grants(request, pk)))
+        response["Cache-Control"] = "no-store"
+        return response
+
+    def post(self, request, pk):
+        from apps.accounts.services import employee_within_scope
+        from django.contrib.auth import get_user_model
+
+        require(request.user, "accounts.change_user")
+
+        class Input(serializers.Serializer):
+            checklist_ids = serializers.ListField(
+                child=serializers.IntegerField(min_value=1),
+                required=False,
+                default=list,
+            )
+            checklist_id = serializers.IntegerField(min_value=1, required=False)
+
+        values = validated(Input, request.data)
+        checklist_ids = sorted(
+            set(
+                values.get("checklist_ids")
+                or ([values["checklist_id"]] if values.get("checklist_id") else [])
+            )
+        )
+        if not checklist_ids:
+            raise ValidationError({"checklist_ids": "Select at least one checklist."})
+        user = get_object_or_404(get_user_model(), pk=pk)
+        if not user.is_active:
+            raise ValidationError("Activate the employee before creating web form links.")
+        if not request.user.is_superuser and not employee_within_scope(
+            request.user, user
+        ):
+            raise ValidationError(
+                "You can only give collection access to employees within your own access."
+            )
+        grants = list(self._grants(request, pk, checklist_ids))
+        granted = {grant.deployment.checklist_id for grant in grants}
+        missing = [checklist_id for checklist_id in checklist_ids if checklist_id not in granted]
+        if missing:
+            raise ValidationError(
+                {
+                    "checklist_ids": (
+                        "Grant ODK access to this employee for the selected "
+                        "checklists before creating web form links."
+                    )
+                }
+            )
+        try:
+            for grant in grants:
+                web_forms.ensure_link(user, grant.deployment)
+        except CollectionError as exc:
+            raise ValidationError(str(exc)) from exc
+        response = Response(self._entries(pk, grants))
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 class CollectionAttachment(APIView):

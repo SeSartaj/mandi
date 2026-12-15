@@ -589,7 +589,10 @@ def revoke(actor, grant):
     require_checklist_access(actor, grant.deployment.checklist_id)
     if not grant.active:
         return
+    from .web_forms import revoke_links_for_grant
+
     adapter = provider(grant.deployment.provider)
+    revoke_links_for_grant(grant, adapter)
     shared = (
         CollectorGrant.objects.filter(
             user=grant.user,

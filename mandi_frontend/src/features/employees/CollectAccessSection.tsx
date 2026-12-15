@@ -1,6 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Copy, KeyRound, QrCode, RefreshCw } from "lucide-react";
+import {
+  AlertTriangle,
+  Copy,
+  ExternalLink,
+  KeyRound,
+  Link2,
+  QrCode,
+  RefreshCw,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { PageSection } from "@/components/PageSection";
@@ -27,6 +35,7 @@ import type {
   GrantSummary,
   NewCollectorCredential,
   ProvisionResult,
+  WebFormLinkEntry,
 } from "@/lib/api";
 
 type Props = {
@@ -43,6 +52,91 @@ const AUTOSEND_OPTIONS = [
   ["cellular_only", "Auto-send on mobile data only"],
   ["wifi_and_cellular", "Auto-send on Wi-Fi or mobile data"],
 ] as const;
+
+async function copyQrImage(qr: string) {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
+    throw new Error("Image clipboard is unavailable.");
+  }
+  const image = await (await fetch(qr)).blob();
+  await navigator.clipboard.write([new ClipboardItem({ [image.type]: image })]);
+}
+
+function WebFormLinkCard({ link }: { link: WebFormLinkEntry }) {
+  const { t } = useTranslation();
+  const urlId = useId();
+  const url = link.url ?? "";
+  return (
+    <article className="space-y-3 rounded-xl border p-4 text-center">
+      <h3 className="font-semibold">{link.checklist_name}</h3>
+      {link.qr ? (
+        <img
+          src={link.qr}
+          alt={t("Web form QR code")}
+          className="mx-auto w-48 rounded border bg-white p-2"
+        />
+      ) : (
+        <QrCode className="text-muted-foreground mx-auto size-12" />
+      )}
+      <div className="mx-auto max-w-xl">
+        <label className="mb-1 block text-sm font-medium" htmlFor={urlId}>
+          {t("Web form link")}
+        </label>
+        <textarea
+          id={urlId}
+          aria-label={t("Web form link")}
+          readOnly
+          rows={2}
+          dir="ltr"
+          className="w-full resize-none rounded border p-2 text-left font-mono text-xs break-all"
+          value={url}
+        />
+      </div>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!url}
+          onClick={() => window.open(url, "_blank", "noopener,noreferrer")}
+        >
+          <ExternalLink />
+          {t("Open web form")}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!link.qr}
+          onClick={async () => {
+            try {
+              await copyQrImage(link.qr!);
+              notify.success(t("QR code copied."));
+            } catch {
+              notify.error(t("Could not copy the QR code."));
+            }
+          }}
+        >
+          <Copy />
+          {t("Copy QR code")}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!url}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              notify.success(t("URL copied."));
+            } catch {
+              notify.error(t("Could not copy the URL."));
+            }
+          }}
+        >
+          <Copy />
+          {t("Copy URL")}
+        </Button>
+      </div>
+    </article>
+  );
+}
 
 export function CollectAccessSection({
   employee,
@@ -65,6 +159,9 @@ export function CollectAccessSection({
   const [platform, setPlatform] = useState("android");
   const [autosend, setAutosend] = useState("off");
   const [newCredentials, setNewCredentials] = useState<NewCollectorCredential[]>([]);
+  const [newWebLinks, setNewWebLinks] = useState<WebFormLinkEntry[]>([]);
+  const [webFormError, setWebFormError] = useState<string | null>(null);
+  const [qrLink, setQrLink] = useState<WebFormLinkEntry | null>(null);
   const [added, setAdded] = useState<GrantSummary[]>([]);
   const [unchanged, setUnchanged] = useState<GrantSummary[]>([]);
   const [restrictChecklistAccess, setRestrictChecklistAccess] = useState(
@@ -81,6 +178,10 @@ export function CollectAccessSection({
     ["collector-access", employee.id],
     `/employees/${employee.id}/collection-access/`,
   );
+  const webLinks = useApiQuery<WebFormLinkEntry[]>(
+    ["web-form-links", employee.id],
+    `/employees/${employee.id}/web-form-links/`,
+  );
 
   const revoke = useMutation({
     mutationFn: (grantId: number) =>
@@ -90,13 +191,35 @@ export function CollectAccessSection({
     onSuccess: () => {
       notify.success(t("Collection access revoked."));
       setNewCredentials([]);
+      setNewWebLinks([]);
+      setWebFormError(null);
       setAdded([]);
       setUnchanged([]);
       client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
+      client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
     },
     onError: (error) =>
       notify.error(t("Could not complete the action."), {
         description: errorMessage(error),
+      }),
+  });
+
+  const createLink = useMutation({
+    mutationFn: async (checklistId: number) => {
+      const response = await api.post<WebFormLinkEntry[]>(
+        `/employees/${employee.id}/web-form-links/`,
+        { checklist_ids: [checklistId] },
+      );
+      return response.data;
+    },
+    onSuccess: (entries) => {
+      notify.success(t("Web form link created."));
+      client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
+      if (entries[0]?.url) setQrLink(entries[0]);
+    },
+    onError: (requestError) =>
+      notify.error(t("Could not complete the action."), {
+        description: errorMessage(requestError),
       }),
   });
 
@@ -138,7 +261,14 @@ export function CollectAccessSection({
     }
     return active;
   }, [grants.data]);
-  const error = grants.error ?? revoke.error;
+  const webLinkByChecklist = useMemo(() => {
+    const active = new Map<number, WebFormLinkEntry>();
+    for (const entry of webLinks.data ?? []) {
+      if (entry.url) active.set(entry.checklist_id, entry);
+    }
+    return active;
+  }, [webLinks.data]);
+  const error = grants.error ?? revoke.error ?? webLinks.error ?? createLink.error;
 
   const applyAccess = useMutation({
     mutationFn: async () => {
@@ -171,9 +301,22 @@ export function CollectAccessSection({
           throw requestError;
         }
       }
-      return { scopeUpdated, provisionResult };
+      let webLinkEntries: WebFormLinkEntry[] = [];
+      let webLinkError: string | null = null;
+      if (provisionResult && provisionResult.added.length > 0) {
+        try {
+          webLinkEntries = (
+            await api.post<WebFormLinkEntry[]>(`/employees/${employee.id}/web-form-links/`, {
+              checklist_ids: provisionResult.added.map((item) => item.checklist_id),
+            })
+          ).data;
+        } catch (requestError) {
+          webLinkError = errorMessage(requestError);
+        }
+      }
+      return { scopeUpdated, provisionResult, webLinkEntries, webLinkError };
     },
-    onSuccess: ({ scopeUpdated, provisionResult }) => {
+    onSuccess: ({ scopeUpdated, provisionResult, webLinkEntries, webLinkError }) => {
       notify.success(t("Access changes applied."));
       if (scopeUpdated) {
         client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
@@ -184,6 +327,17 @@ export function CollectAccessSection({
         setAdded(provisionResult.added);
         setUnchanged(provisionResult.unchanged);
         client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
+        client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
+        setNewWebLinks(webLinkEntries);
+        setWebFormError(webLinkError);
+        if (webLinkError) {
+          notify.error(t("ODK access was issued, but the web form link could not be created."), {
+            description: webLinkError,
+          });
+        }
+      } else {
+        setNewWebLinks([]);
+        setWebFormError(null);
       }
       setSelected([]);
       setPlatform("android");
@@ -285,6 +439,7 @@ export function CollectAccessSection({
                 <tbody className="divide-y">
                   {checklists.map((checklist) => {
                     const grant = grantByChecklist.get(checklist.id);
+                    const webLink = webLinkByChecklist.get(checklist.id);
                     const isOdkDeployed =
                       checklist.collection.provider === "odk" &&
                       checklist.collection.status === "deployed";
@@ -313,14 +468,56 @@ export function CollectAccessSection({
                         </td>
                         <td className="px-4 py-3">
                           {grant ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={revoke.isPending}
-                              onClick={() => revoke.mutate(grant.grant_id)}
-                            >
-                              {t("Revoke")}
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={revoke.isPending}
+                                onClick={() => revoke.mutate(grant.grant_id)}
+                              >
+                                {t("Revoke")}
+                              </Button>
+                              {webLink?.url ? (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      window.open(
+                                        webLink.url!,
+                                        "_blank",
+                                        "noopener,noreferrer",
+                                      )
+                                    }
+                                  >
+                                    <ExternalLink />
+                                    {t("Open web form")}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setQrLink(webLink)}
+                                  >
+                                    <QrCode />
+                                    {t("Web form QR")}
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={
+                                    !employee.is_active ||
+                                    createLink.isPending ||
+                                    webLinks.isPending
+                                  }
+                                  onClick={() => createLink.mutate(checklist.id)}
+                                >
+                                  <Link2 />
+                                  {t("Create web form link")}
+                                </Button>
+                              )}
+                            </div>
                           ) : isOdkDeployed && inMandiScope ? (
                             <label className="inline-flex items-center gap-2">
                               <input
@@ -447,29 +644,50 @@ export function CollectAccessSection({
         ) : null}
 
         <Dialog
-          open={newCredentials.length > 0}
+          open={
+            newCredentials.length > 0 ||
+            newWebLinks.length > 0 ||
+            Boolean(webFormError)
+          }
           onOpenChange={(open) => {
-            if (!open) setNewCredentials([]);
+            if (!open) {
+              setNewCredentials([]);
+              setNewWebLinks([]);
+              setWebFormError(null);
+            }
           }}
         >
           <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
             <DialogHeader>
-              <DialogTitle>{t("Save ODK access")}</DialogTitle>
+              <DialogTitle>
+                {newCredentials.length > 0 ? t("Save ODK access") : t("Web form link")}
+              </DialogTitle>
               <DialogDescription>
-                {t("The QR and URL are shown once. Save one now.")}
+                {newCredentials.length > 0
+                  ? t("The QR and URL are shown once. Save one now.")
+                  : t("Share this link or QR code with the employee to collect in a browser.")}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4">
-              <div
-                role="note"
-                className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
-              >
-                <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-700" />
-                <div>
-                  <p>{t("Scan it, take a photo, or note the URL before closing.")}</p>
-                  <p className="font-medium">{t("Access stays active until revoked.")}</p>
+              {newCredentials.length > 0 ? (
+                <div
+                  role="note"
+                  className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+                >
+                  <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-700" />
+                  <div>
+                    <p>{t("Scan it, take a photo, or note the URL before closing.")}</p>
+                    <p className="font-medium">{t("Access stays active until revoked.")}</p>
+                  </div>
                 </div>
-              </div>
+              ) : null}
+              {webFormError ? (
+                <p role="alert" className="error-box">
+                  {t("Web form link could not be created: {{error}}", {
+                    error: webFormError,
+                  })}
+                </p>
+              ) : null}
               <div className="space-y-3">
                 {newCredentials.map((credential) => (
                   <article
@@ -551,10 +769,56 @@ export function CollectAccessSection({
                   </article>
                 ))}
               </div>
+              {newWebLinks.length > 0 ? (
+                <section className="space-y-3">
+                  <div>
+                    <h3 className="font-semibold">{t("Web form links (browser)")}</h3>
+                    <p className="text-muted-foreground text-sm">
+                      {t(
+                        "The employee can open this link in a browser or scan the QR code on a phone.",
+                      )}
+                    </p>
+                  </div>
+                  <div className="space-y-3">
+                    {newWebLinks.map((link) => (
+                      <WebFormLinkCard key={link.checklist_id} link={link} />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setNewCredentials([])}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setNewCredentials([]);
+                  setNewWebLinks([]);
+                  setWebFormError(null);
+                }}
+              >
                 {t("I have saved it")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog
+          open={Boolean(qrLink)}
+          onOpenChange={(open) => {
+            if (!open) setQrLink(null);
+          }}
+        >
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+            <DialogHeader>
+              <DialogTitle>{t("Web form QR")}</DialogTitle>
+              <DialogDescription>
+                {t("Share this link or QR code with the employee to collect in a browser.")}
+              </DialogDescription>
+            </DialogHeader>
+            {qrLink ? <WebFormLinkCard link={qrLink} /> : null}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setQrLink(null)}>
+                {t("Close")}
               </Button>
             </DialogFooter>
           </DialogContent>

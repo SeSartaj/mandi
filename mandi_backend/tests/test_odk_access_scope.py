@@ -156,3 +156,45 @@ class CentralScopeTests(ScopeKeyTests):
         with patch.object(access, '_request', side_effect=central), self.assertRaises(CollectionError):
             access.configure_project_access(1, 'establishments')
         self.assertFalse(any(method == 'PATCH' for method, path in calls))
+
+    def test_public_link_scope_unrestricted_returns_global_property(self):
+        self.user.restrict_province_access = False
+        with patch.object(access, '_request', side_effect=self.request):
+            props = access.public_link_scope_properties(1, 'establishments', self.user)
+        self.assertEqual(props, {access.GLOBAL_ACTOR_PROPERTY: access.GLOBAL_SCOPE_VALUE})
+
+    def test_public_link_scope_restricted_uses_slots_and_expands(self):
+        self.user.allowed_provinces.add(*self.provinces)
+        self.user.restrict_establishment_type_access = True
+        self.user.save(update_fields=["restrict_establishment_type_access"])
+        self.user.allowed_establishment_types.add(self.types[0])
+        with patch.object(access, '_request', side_effect=self.request):
+            props = access.public_link_scope_properties(1, 'establishments', self.user)
+        self.assertEqual(
+            set(props.values()),
+            {f"{p.pk}:{self.types[0].pk}" for p in self.provinces},
+        )
+        self.assertNotIn(access.GLOBAL_ACTOR_PROPERTY, props)
+        self.assertEqual(
+            set(props), {access.SLOT_PREFIX + '1', access.SLOT_PREFIX + '2'}
+        )
+        self.assertEqual(len(self.filter['rules']), 3)
+
+    def test_public_link_scope_restricted_empty_grants_nothing(self):
+        with patch.object(access, '_request', side_effect=self.request):
+            props = access.public_link_scope_properties(1, 'establishments', self.user)
+        self.assertEqual(props, {})
+
+    def test_public_link_scope_missing_policy_fails_closed_for_restricted(self):
+        self.filter = None
+        with patch.object(access, '_request', side_effect=self.request), self.assertRaises(CollectionError):
+            access.public_link_scope_properties(1, 'establishments', self.user)
+        self.user.restrict_province_access = False
+        with patch.object(access, '_request', side_effect=self.request):
+            props = access.public_link_scope_properties(1, 'establishments', self.user)
+        self.assertEqual(props, {})
+
+    def test_public_link_scope_without_entity_list_is_empty(self):
+        with patch.object(access, '_request', side_effect=self.request):
+            props = access.public_link_scope_properties(1, '', self.user)
+        self.assertEqual(props, {})

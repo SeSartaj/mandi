@@ -18,6 +18,7 @@ from apps.integrations.models import (
     CollectorGrant,
     EntityBinding,
     FormDeployment,
+    WebFormLink,
 )
 from apps.integrations.odk import CollectionError, OdkProvider
 from apps.integrations.odk import request as odk_request
@@ -568,6 +569,294 @@ class CollectionWorkflowTests(TestCase):
         self.assertFalse(self.collector.is_superuser)
 
 
+@override_settings(
+    COLLECTION_PROVIDER="odk",
+    ODK_PROJECT_ID="1",
+    ODK_PUBLIC_URL="https://inspection.test/",
+)
+class WebFormLinkTests(TestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_superuser(
+            username="web-admin", password="TestPassword-2026!"
+        )
+        self.collector = get_user_model().objects.create_user(
+            username="web-collector", display_name="Web Collector"
+        )
+        self.checklist = Checklist.objects.create(
+            code="webcheck",
+            name="Web checklist",
+            xlsform=SimpleUploadedFile("web.xlsx", workbook()),
+        )
+        self.deployment = FormDeployment.objects.create(
+            checklist=self.checklist,
+            provider="odk",
+            project_id="1",
+            form_id="mandi_web",
+            status="deployed",
+        )
+        self.grant = CollectorGrant.objects.create(
+            user=self.collector, deployment=self.deployment, remote_id="123"
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+        self.url = f"/api/v1/employees/{self.collector.pk}/web-form-links/"
+
+    def tearDown(self):
+        self.checklist.xlsform.delete(save=False)
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_web_form_link_is_created_reused_and_returned_with_qr(self, provider):
+        adapter = provider.return_value
+        adapter.web_form_info.return_value = {"enketoId": "enketo123"}
+        adapter.create_public_link.return_value = {"id": "55", "token": "tok$en"}
+        adapter.get_public_link.return_value = {
+            "id": "55",
+            "token": "tok$en",
+            "properties": {},
+        }
+
+        empty = self.client.get(self.url)
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(
+            empty.data,
+            [
+                {
+                    "checklist_id": self.checklist.pk,
+                    "checklist_name": "Web checklist",
+                    "project_id": 1,
+                    "link_id": None,
+                    "url": None,
+                    "qr": None,
+                }
+            ],
+        )
+
+        response = self.client.post(
+            self.url, {"checklist_ids": [self.checklist.pk]}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        entry = response.data[0]
+        self.assertEqual(entry["checklist_id"], self.checklist.pk)
+        self.assertEqual(entry["link_id"], "55")
+        self.assertEqual(entry["project_id"], 1)
+        self.assertEqual(
+            entry["url"], "https://inspection.test/f/enketo123?st=tok$en"
+        )
+        self.assertTrue(entry["qr"].startswith("data:image/png;base64,"))
+        adapter.create_public_link.assert_called_once_with(
+            self.deployment, "Web Collector", {}
+        )
+        link = WebFormLink.objects.get()
+        self.assertEqual(link.remote_id, "55")
+        self.assertEqual(link.token, "tok$en")
+        self.assertEqual(link.enketo_id, "enketo123")
+        self.assertTrue(link.active)
+
+        again = self.client.post(
+            self.url, {"checklist_id": self.checklist.pk}, format="json"
+        )
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.data[0]["url"], entry["url"])
+        self.assertEqual(adapter.create_public_link.call_count, 1)
+        adapter.get_public_link.assert_called_once_with(self.deployment, "55")
+        self.assertEqual(WebFormLink.objects.filter(active=True).count(), 1)
+
+        listed = self.client.get(self.url)
+        self.assertEqual(listed.data[0]["url"], entry["url"])
+        self.assertEqual(WebFormLink.objects.count(), 1)
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_web_form_link_respects_entity_scope(self, provider):
+        self.deployment.entity_list = "establishments"
+        self.deployment.save(update_fields=["entity_list"])
+        adapter = provider.return_value
+        adapter.web_form_info.return_value = {"enketoId": "enketo123"}
+        adapter.create_public_link.return_value = {"id": "77", "token": "token"}
+        adapter.get_public_link.return_value = {
+            "id": "77",
+            "token": "token",
+            "properties": {"mandi_access_slot_1": "22:pharmacy"},
+        }
+        with patch(
+            "apps.integrations.odk_access_scope.public_link_scope_properties",
+            return_value={"mandi_access_slot_1": "22:pharmacy"},
+        ) as scope:
+            response = self.client.post(
+                self.url, {"checklist_ids": [self.checklist.pk]}, format="json"
+            )
+        self.assertEqual(response.status_code, 200)
+        scope.assert_called_once_with("1", "establishments", self.collector)
+        adapter.create_public_link.assert_called_once_with(
+            self.deployment,
+            "Web Collector",
+            {"mandi_access_slot_1": "22:pharmacy"},
+        )
+        adapter.get_public_link.assert_called_once_with(self.deployment, "77")
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_web_form_link_scope_mismatch_removes_central_link(self, provider):
+        self.deployment.entity_list = "establishments"
+        self.deployment.save(update_fields=["entity_list"])
+        adapter = provider.return_value
+        adapter.web_form_info.return_value = {"enketoId": "enketo123"}
+        adapter.create_public_link.return_value = {"id": "77", "token": "token"}
+        adapter.get_public_link.return_value = {
+            "id": "77",
+            "token": "token",
+            "properties": {},
+        }
+        with patch(
+            "apps.integrations.odk_access_scope.public_link_scope_properties",
+            return_value={"mandi_access_slot_1": "22:pharmacy"},
+        ):
+            response = self.client.post(
+                self.url, {"checklist_ids": [self.checklist.pk]}, format="json"
+            )
+        self.assertEqual(response.status_code, 400)
+        adapter.delete_public_link.assert_called_once_with(self.deployment, "77")
+        self.assertFalse(WebFormLink.objects.exists())
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_web_form_link_recreates_central_link_when_it_was_deleted(self, provider):
+        WebFormLink.objects.create(
+            user=self.collector,
+            deployment=self.deployment,
+            remote_id="55",
+            display_name="Web Collector",
+            token="old",
+            enketo_id="enketo123",
+        )
+        adapter = provider.return_value
+        adapter.web_form_info.return_value = {"enketoId": "enketo123"}
+        adapter.get_public_link.return_value = None
+        adapter.create_public_link.return_value = {"id": "56", "token": "new-token"}
+
+        response = self.client.post(
+            self.url, {"checklist_ids": [self.checklist.pk]}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data[0]["link_id"], "56")
+        self.assertEqual(
+            response.data[0]["url"],
+            "https://inspection.test/f/enketo123?st=new-token",
+        )
+        self.assertFalse(WebFormLink.objects.get(remote_id="55").active)
+        self.assertTrue(WebFormLink.objects.get(remote_id="56").active)
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_web_form_link_scope_change_recreates_central_link(self, provider):
+        self.deployment.entity_list = "establishments"
+        self.deployment.save(update_fields=["entity_list"])
+        old = WebFormLink.objects.create(
+            user=self.collector,
+            deployment=self.deployment,
+            remote_id="55",
+            display_name="Web Collector",
+            token="old",
+            enketo_id="enketo123",
+        )
+        adapter = provider.return_value
+        adapter.web_form_info.return_value = {"enketoId": "enketo123"}
+        adapter.get_public_link.side_effect = [
+            {
+                "id": "55",
+                "token": "old",
+                "properties": {"mandi_access_slot_1": "wrong"},
+            },
+            {
+                "id": "56",
+                "token": "new",
+                "properties": {"mandi_access_slot_1": "22:pharmacy"},
+            },
+        ]
+        adapter.create_public_link.return_value = {"id": "56", "token": "new"}
+        with patch(
+            "apps.integrations.odk_access_scope.public_link_scope_properties",
+            return_value={"mandi_access_slot_1": "22:pharmacy"},
+        ):
+            response = self.client.post(
+                self.url, {"checklist_ids": [self.checklist.pk]}, format="json"
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data[0]["link_id"], "56")
+        adapter.delete_public_link.assert_called_once_with(self.deployment, "55")
+        old.refresh_from_db()
+        self.assertFalse(old.active)
+        self.assertTrue(WebFormLink.objects.get(remote_id="56").active)
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_web_form_link_requires_enketo_id_and_active_grant(self, provider):
+        adapter = provider.return_value
+        adapter.web_form_info.return_value = {"enketoId": None}
+        response = self.client.post(
+            self.url, {"checklist_ids": [self.checklist.pk]}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("preparing this checklist", str(response.data))
+        adapter.create_public_link.assert_not_called()
+        self.assertFalse(WebFormLink.objects.exists())
+
+        other = Checklist.objects.create(
+            code="webcheck2",
+            name="Ungranted checklist",
+            xlsform=SimpleUploadedFile("web2.xlsx", workbook()),
+        )
+        self.addCleanup(other.xlsform.delete, save=False)
+        FormDeployment.objects.create(
+            checklist=other,
+            provider="odk",
+            project_id="1",
+            form_id="mandi_web2",
+            status="deployed",
+        )
+        response = self.client.post(
+            self.url, {"checklist_ids": [other.pk]}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Grant ODK access", str(response.data))
+
+    @patch("apps.integrations.collection.provider")
+    def test_revoke_deletes_web_form_link_before_collector(self, provider):
+        link = WebFormLink.objects.create(
+            user=self.collector,
+            deployment=self.deployment,
+            remote_id="55",
+            display_name="Web Collector",
+            token="tok",
+            enketo_id="enketo123",
+        )
+        revoke(self.admin, self.grant)
+        provider.return_value.delete_public_link.assert_called_once_with(
+            self.deployment, "55"
+        )
+        provider.return_value.delete_collector.assert_called_once_with("1", "123")
+        link.refresh_from_db()
+        self.grant.refresh_from_db()
+        self.assertFalse(link.active)
+        self.assertFalse(self.grant.active)
+
+    @patch("apps.integrations.collection.provider")
+    def test_failed_web_form_link_cleanup_keeps_grant_active(self, provider):
+        link = WebFormLink.objects.create(
+            user=self.collector,
+            deployment=self.deployment,
+            remote_id="55",
+            display_name="Web Collector",
+            token="tok",
+            enketo_id="enketo123",
+        )
+        provider.return_value.delete_public_link.side_effect = CollectionError("offline")
+        with self.assertRaises(CollectionError):
+            revoke(self.admin, self.grant)
+        provider.return_value.delete_collector.assert_not_called()
+        self.grant.refresh_from_db()
+        link.refresh_from_db()
+        self.assertTrue(self.grant.active)
+        self.assertTrue(link.active)
+
+
 class OdkAdapterTests(SimpleTestCase):
     @override_settings(ODK_PUBLIC_URL="https://collect.test/")
     @patch("apps.integrations.odk.segno.make")
@@ -660,6 +949,50 @@ class OdkAdapterTests(SimpleTestCase):
         error.__cause__ = cause
         request.side_effect = error
         OdkProvider().delete_collector("1", "123")
+
+    @patch("apps.integrations.odk.request")
+    def test_public_link_adapter_uses_form_scoped_central_endpoints(self, request):
+        deployment = Mock(project_id="1", form_id="mandi form")
+        request.return_value.json.return_value = {"id": "55", "token": "t"}
+        adapter = OdkProvider()
+        created = adapter.create_public_link(
+            deployment, "Collector", {"mandi_access_all": "all"}
+        )
+        self.assertEqual(created, {"id": "55", "token": "t"})
+        self.assertEqual(
+            request.call_args.args,
+            ("POST", "projects/1/forms/mandi%20form/public-links"),
+        )
+        self.assertEqual(
+            request.call_args.kwargs["json"],
+            {
+                "displayName": "Collector",
+                "once": False,
+                "properties": {"mandi_access_all": "all"},
+            },
+        )
+
+        adapter.get_public_link(deployment, "55")
+        self.assertEqual(
+            request.call_args.args,
+            ("GET", "projects/1/forms/mandi%20form/public-links/55"),
+        )
+        self.assertEqual(
+            request.call_args.kwargs["headers"], {"X-Extended-Metadata": "true"}
+        )
+
+        adapter.delete_public_link(deployment, "55")
+        self.assertEqual(
+            request.call_args.args,
+            ("DELETE", "projects/1/forms/mandi%20form/public-links/55"),
+        )
+
+        cause = requests.HTTPError(response=Mock(status_code=404))
+        missing = CollectionError("Missing")
+        missing.__cause__ = cause
+        request.side_effect = missing
+        self.assertIsNone(adapter.get_public_link(deployment, "55"))
+        adapter.delete_public_link(deployment, "55")
 
     @patch("apps.integrations.odk.request")
     def test_pagination_never_sends_credentials_to_another_host(self, request):

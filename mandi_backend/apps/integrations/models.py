@@ -230,6 +230,33 @@ class CollectorGrant(models.Model):
         ]
 
 
+class WebFormLink(models.Model):
+    """A per-employee Public Access Link for a deployed checklist form."""
+
+    user = models.ForeignKey(
+        "accounts.User", on_delete=models.CASCADE, related_name="web_form_links"
+    )
+    deployment = models.ForeignKey(
+        FormDeployment, on_delete=models.CASCADE, related_name="web_form_links"
+    )
+    remote_id = models.CharField(max_length=200)
+    display_name = models.CharField(max_length=200)
+    token = models.CharField(max_length=512)
+    enketo_id = models.CharField(max_length=255, blank=True)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "deployment"],
+                condition=models.Q(active=True),
+                name="collection_active_web_form_link_unique",
+            )
+        ]
+
+
 class SubmissionCorrection(models.Model):
     """A reviewed update of submission answers, pushed to the provider."""
 

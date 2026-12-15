@@ -127,6 +127,14 @@ export type ProvisionResult = {
   added: GrantSummary[];
   unchanged: GrantSummary[];
 };
+export type WebFormLinkEntry = {
+  checklist_id: number;
+  checklist_name: string;
+  project_id: number;
+  link_id: string | null;
+  url: string | null;
+  qr: string | null;
+};
 export type CollectionProject = {
   id: number;
   name: string;
