@@ -19,7 +19,7 @@ import CorrectedAnswer, { useCorrectionIndex } from "@/features/submissions/Corr
 import SubmissionQualityReview from "@/features/submissions/SubmissionQualityReview";
 import { ReviewStatusBadge } from "@/features/submissions/ReviewStatusBadge";
 import SubmissionActivity from "@/features/submissions/SubmissionActivity";
-import { localizeSubmission } from "@/features/submissions/translation";
+import { localizedFormText, localizeSubmission } from "@/features/submissions/translation";
 const SubmissionLocationMap = lazy(() => import("@/features/submissions/SubmissionLocationMap"));
 import { useApiQuery } from "@/features/shared/api";
 import type { Submission } from "@/lib/api";
@@ -67,9 +67,15 @@ export default function SubmissionDetailPage() {
     [corrections, shownCorrections],
   );
   const attachments = submission.data?.attachments ?? [];
+  const findings = submission.data?.findings;
   const linkedIndexes = useMemo(
-    () => new Set(answers.flatMap((answer) => (answer.media ?? []).map((media) => media.index))),
-    [answers],
+    () =>
+      new Set(
+        [...answers, ...(findings ?? [])].flatMap((entry) =>
+          (entry.media ?? []).map((media) => media.index),
+        ),
+      ),
+    [answers, findings],
   );
   const unlinked = attachments.filter((attachment) => !linkedIndexes.has(attachment.index));
 
@@ -162,6 +168,45 @@ export default function SubmissionDetailPage() {
               ))}
             </TableBody>
           </AppTable>
+        </PageSection>
+      ) : null}
+
+      {findings?.length ? (
+        <PageSection title={t("Findings")}>
+          <ol className="divide-border divide-y">
+            {findings.map((finding, index) => (
+              <li key={index} className="space-y-2 py-3">
+                <h3 className="text-sm font-medium">
+                  {index + 1}.{" "}
+                  {localizedFormText(finding.label_translations, finding.label, i18n.language)}
+                </h3>
+                <p className="text-sm whitespace-pre-wrap break-words">{finding.note}</p>
+                {finding.media.length ? (
+                  <div className="space-y-2">
+                    {finding.media.map((media) => (
+                      <SubmissionMedia
+                        key={media.index}
+                        url={media.url}
+                        kind={media.kind}
+                        filename={media.filename}
+                        mimetype={media.mimetype}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted text-sm">
+                    {t(finding.has_evidence ? "Evidence photo unavailable" : "No photo evidence")}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ol>
+        </PageSection>
+      ) : data.findings_reported != null ? (
+        <PageSection title={t("Findings")}>
+          <p className="muted text-sm">
+            {t(data.findings_reported ? "Findings unavailable" : "No findings reported")}
+          </p>
         </PageSection>
       ) : null}
 

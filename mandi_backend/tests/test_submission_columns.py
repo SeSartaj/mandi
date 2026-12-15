@@ -158,6 +158,42 @@ class SubmissionColumnsTests(TestCase):
         self.assertEqual(answers["inspection_date"]["label_translations"]["ps"], "د تفتیش نېټه")
         self.assertEqual(answers["inspection_date"]["display"], "2026-12-14")
 
+    def test_submission_detail_keeps_findings_and_their_photos_separate(self):
+        self.deployment.schema["choices"]["finding_category"] = {"overpricing": "گران‌فروشی ادویه"}
+        self.deployment.schema["choice_translations"]["finding_category"] = {
+            "overpricing": {"ps": "د درملو ګران پلور"}
+        }
+        self.deployment.save(update_fields=["schema"])
+        submission = CollectionSubmission.objects.get(submission_id="s0")
+        submission.data.update({
+            "has_inspection_findings": "yes",
+            "inspection_findings": [
+                {"finding_category": "overpricing", "finding_note": "First price observed",
+                 "finding_has_evidence": "yes", "finding_photo": "first.jpg"},
+                {"finding_category": "overpricing", "finding_note": "Second price observed",
+                 "finding_has_evidence": "yes", "finding_photo": "second.jpg"},
+                {"finding_category": "overpricing", "finding_note": "No invoice shown",
+                 "finding_has_evidence": "no"},
+            ],
+            "_attachments": [{"filename": "second.jpg"}, {"filename": "first.jpg"}],
+        })
+        submission.save(update_fields=["data"])
+
+        response = self.client.get(f"/api/v1/collection-submissions/{submission.pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["findings_reported"])
+        findings = response.data["findings"]
+        self.assertEqual(len(findings), 3)
+        self.assertEqual(findings[0]["label_translations"]["ps"], "د درملو ګران پلور")
+        self.assertEqual(findings[0]["media"][0]["filename"], "first.jpg")
+        self.assertIn("/attachments/1/", findings[0]["media"][0]["url"])
+        self.assertEqual(findings[1]["note"], "Second price observed")
+        self.assertIn("/attachments/0/", findings[1]["media"][0]["url"])
+        self.assertFalse(findings[2]["has_evidence"])
+        self.assertEqual(findings[2]["media"], [])
+        self.assertNotIn("inspection_findings", {item["name"] for item in response.data["answers"]})
+
     def test_submission_recovers_translations_from_its_published_version(self):
         workbook = Workbook()
         survey = workbook.active

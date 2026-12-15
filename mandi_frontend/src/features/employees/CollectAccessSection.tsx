@@ -37,6 +37,13 @@ type Props = {
   projectDirectory?: CollectionProjectDirectory;
 };
 
+const AUTOSEND_OPTIONS = [
+  ["off", "Manual send"],
+  ["wifi_only", "Auto-send on Wi-Fi only"],
+  ["cellular_only", "Auto-send on mobile data only"],
+  ["wifi_and_cellular", "Auto-send on Wi-Fi or mobile data"],
+] as const;
+
 export function CollectAccessSection({
   employee,
   checklists,
@@ -55,6 +62,7 @@ export function CollectAccessSection({
     [accessibleChecklistIds, employee.allowed_checklists],
   );
   const [selected, setSelected] = useState<number[]>([]);
+  const [autosend, setAutosend] = useState("off");
   const [newCredentials, setNewCredentials] = useState<NewCollectorCredential[]>([]);
   const [added, setAdded] = useState<GrantSummary[]>([]);
   const [unchanged, setUnchanged] = useState<GrantSummary[]>([]);
@@ -116,6 +124,12 @@ export function CollectAccessSection({
     [allowedChecklists, checklists, restrictChecklistAccess],
   );
   const selectedInScope = selected.filter((id) => grantableIds.has(id));
+  const activeProjectIds = new Set(grants.data?.map((credential) => credential.project_id));
+  const createsQr = checklists.some(
+    ({ id, collection }) =>
+      selectedInScope.includes(id) &&
+      (collection.project_id === null || !activeProjectIds.has(collection.project_id)),
+  );
   const grantByChecklist = useMemo(() => {
     const active = new Map<number, GrantSummary>();
     for (const credential of grants.data ?? []) {
@@ -142,6 +156,7 @@ export function CollectAccessSection({
           provisionResult = (
             await api.post<ProvisionResult>(`/employees/${employee.id}/collection-access/`, {
               checklist_ids: selectedInScope,
+              ...(createsQr ? { autosend } : {}),
             })
           ).data;
         } catch (requestError) {
@@ -170,6 +185,7 @@ export function CollectAccessSection({
         client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
       }
       setSelected([]);
+      setAutosend("off");
     },
     onError: (requestError) => {
       client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
@@ -355,7 +371,30 @@ export function CollectAccessSection({
                 : errorMessage(applyAccess.error)}
             </p>
           ) : null}
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-wrap items-end justify-end gap-3">
+            {createsQr ? (
+              <div className="me-auto space-y-1">
+                <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  {t("Submission sending")}
+                  <select
+                    className="bg-background rounded-md border px-3 py-2 text-sm"
+                    disabled={applyAccess.isPending}
+                    value={autosend}
+                    onChange={(event) => setAutosend(event.target.value)}
+                    aria-describedby={`odk-sending-help-${employee.id}`}
+                  >
+                    {AUTOSEND_OPTIONS.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {t(label)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p id={`odk-sending-help-${employee.id}`} className="text-muted-foreground text-xs">
+                  {t("Applies to all checklists in each new QR's project.")}
+                </p>
+              </div>
+            ) : null}
             <Button
               disabled={
                 (!scopeChanged && selectedInScope.length === 0) ||

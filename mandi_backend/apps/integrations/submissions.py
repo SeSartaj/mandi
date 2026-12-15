@@ -6,6 +6,9 @@ from pathlib import Path
 import re
 from zipfile import BadZipFile
 
+INSPECTION_FINDINGS_GROUP = "inspection_findings"
+INSPECTION_FINDINGS_GATE = "has_inspection_findings"
+
 META_KEYS = {
     "_id",
     "_uuid",
@@ -36,6 +39,8 @@ META_KEYS = {
     "_version",
     # The linkage key for the establishment itself; shown on the page header.
     "establishment_id",
+    INSPECTION_FINDINGS_GROUP,
+    INSPECTION_FINDINGS_GATE,
 }
 
 SECTION_SCORE_PREFIXES = ("score_", "max_", "pct_", "title_", "order_")
@@ -345,6 +350,31 @@ def _answer_media(value, attachments):
                 }
             )
     return matched
+
+
+def submission_findings(data, schema, attachments):
+    """Keep each repeat entry and its own evidence together in the review UI."""
+    rows = data.get(INSPECTION_FINDINGS_GROUP)
+    if not isinstance(rows, list) or data.get(INSPECTION_FINDINGS_GATE) == "no":
+        return []
+
+    labels = (schema.get("choices") or {}).get("finding_category") or {}
+    translations = (schema.get("choice_translations") or {}).get("finding_category") or {}
+    findings = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("finding_category"):
+            continue
+        category = str(row["finding_category"])
+        has_evidence = row.get("finding_has_evidence") == "yes"
+        findings.append({
+            "category": category,
+            "label": labels.get(category) or category,
+            "label_translations": translations.get(category, {}),
+            "note": str(row.get("finding_note") or ""),
+            "has_evidence": has_evidence,
+            "media": _answer_media(row.get("finding_photo"), attachments) if has_evidence else [],
+        })
+    return findings
 
 
 def _as_float(value):

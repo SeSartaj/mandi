@@ -197,15 +197,11 @@ integration operators receive.
   unique, so Mandi derives a deterministic UUID per establishment and project,
   stores it in `EntityBinding`, and uses that binding to resolve the submitted
   `establishment_id` back to the Mandi record.
-- The access QR code Mandi issues for an employee
-  (`apps/integrations/odk.py::settings_payload`) enables Collect's **auto send**,
-  so a finalized form uploads as soon as the device has connectivity again
-  instead of waiting in "Ready to send". `ODK_AUTOSEND` selects the network:
-  `off`, `wifi_only`, `cellular_only` (default `wifi_and_cellular`). Set
-  `ODK_AUTOSEND_LOCKED=1` to hide the switch from collectors
-  (`admin.change_autosend=false`). Scanning the QR resets settings that are not
-  in the code to their defaults, and existing installs only pick this up after a
-  QR re-scan.
+- When issuing a new Collect QR, choose manual sending or auto-send on Wi-Fi,
+  mobile data, or either. Manual sending is the default. This setting applies to
+  all checklists in the QR's project. For projects already configured on a
+  phone, change **Auto send** in Collect's project settings. Set
+  `ODK_AUTOSEND_LOCKED=1` to lock the chosen setting in newly generated QRs.
 - Run `manage.py sync_entities --once` or
   `POST /api/v1/integrations/entities/sync/` to reconcile establishments and
   Licensing projections into Central. The worker runs it every

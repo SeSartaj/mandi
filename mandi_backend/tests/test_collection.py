@@ -1,6 +1,10 @@
 import io
+import json
 import uuid
+import zlib
+from base64 import b64decode
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import Mock, patch
 
 import requests
@@ -435,7 +439,7 @@ class CollectionWorkflowTests(TestCase):
             {"id": "302", "token": "token-2"},
         ]
         provider.return_value.collector_configuration.side_effect = (
-            lambda project_id, token: {
+            lambda project_id, token, *, autosend: {
                 "server_url": f"https://collect.test/v1/key/{token}/projects/{project_id}"
             }
         )
@@ -482,12 +486,24 @@ class CollectionWorkflowTests(TestCase):
         provider.return_value.collector_configuration.return_value = {
             "server_url": "https://collect.test/v1/key/api-token/projects/1"
         }
+        invalid = self.client.post(
+            f"/api/v1/employees/{worker.pk}/collection-access/",
+            {"checklist_ids": [self.checklist.pk], "autosend": "always"},
+            format="json",
+        )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("autosend", invalid.data)
+        provider.assert_not_called()
+
         response = self.client.post(
             f"/api/v1/employees/{worker.pk}/collection-access/",
-            {"checklist_ids": [self.checklist.pk, other.pk]},
+            {"checklist_ids": [self.checklist.pk, other.pk], "autosend": "wifi_only"},
             format="json",
         )
         self.assertEqual(response.status_code, 201)
+        provider.return_value.collector_configuration.assert_called_once_with(
+            "1", "api-token", autosend="wifi_only"
+        )
         self.assertEqual(len(response.data["credentials"]), 1)
         self.assertEqual(len(response.data["credentials"][0]["checklists"]), 2)
         listing = self.client.get(
@@ -547,32 +563,48 @@ class CollectionWorkflowTests(TestCase):
 
 
 class OdkAdapterTests(SimpleTestCase):
+    @override_settings(ODK_PUBLIC_URL="https://collect.test/")
+    @patch("apps.integrations.odk.segno.make")
+    @patch("apps.integrations.odk.request")
+    def test_collector_qr_preserves_key_characters_and_selected_sending(self, request, make):
+        request.return_value.json.return_value = {"name": "Pharmacy"}
+
+        config = OdkProvider().collector_configuration(
+            "1", "test!key$example", autosend="cellular_only"
+        )
+
+        server_url = "https://collect.test/v1/key/test!key$example/projects/1"
+        self.assertEqual(config["server_url"], server_url)
+        payload = json.loads(zlib.decompress(b64decode(make.call_args.args[0])))
+        self.assertEqual(payload["general"]["server_url"], server_url)
+        self.assertEqual(payload["general"]["autosend"], "cellular_only")
+
     def test_settings_qr_is_a_png_data_uri(self):
         from apps.integrations.odk import build_settings_qr
 
         qr = build_settings_qr("https://collect.test/v1/key/x/projects/1", "Pharmacy")
         self.assertTrue(qr.startswith("data:image/png;base64,"))
 
-    def test_settings_qr_enables_automatic_sending(self):
+    def test_settings_qr_uses_manual_sending(self):
         from apps.integrations.odk import settings_payload
 
         general = settings_payload("https://collect.test/v1/key/x/projects/1")["general"]
-        self.assertEqual(general["autosend"], "wifi_and_cellular")
+        self.assertEqual(general["autosend"], "off")
 
-    @override_settings(ODK_AUTOSEND="wifi_only", ODK_AUTOSEND_LOCKED=True)
-    def test_settings_qr_follows_the_configured_autosend_mode(self):
+    @override_settings(ODK_AUTOSEND_LOCKED=True)
+    def test_settings_qr_can_lock_manual_sending(self):
         from apps.integrations.odk import settings_payload
 
         payload = settings_payload("https://collect.test/v1/key/x/projects/1")
-        self.assertEqual(payload["general"]["autosend"], "wifi_only")
+        self.assertEqual(payload["general"]["autosend"], "off")
         self.assertFalse(payload["admin"]["change_autosend"])
 
-    @override_settings(ODK_AUTOSEND="sometimes")
-    def test_unknown_autosend_mode_falls_back_to_wifi_and_cellular(self):
+    @override_settings(ODK_AUTOSEND="wifi_and_cellular")
+    def test_legacy_autosend_setting_cannot_enable_automatic_sending(self):
         from apps.integrations.odk import settings_payload
 
         payload = settings_payload("https://collect.test/v1/key/x/projects/1")
-        self.assertEqual(payload["general"]["autosend"], "wifi_and_cellular")
+        self.assertEqual(payload["general"]["autosend"], "off")
 
     def test_normalization_contract_is_independent_of_central_metadata(self):
         remote = OdkProvider.normalize(
@@ -630,6 +662,29 @@ class OdkAdapterTests(SimpleTestCase):
         ):
             list(OdkProvider().submissions(deployment))
         self.assertEqual(request.call_count, 1)
+
+    @patch("apps.integrations.odk.request")
+    def test_findings_are_expanded_on_sync_and_after_edit(self, request):
+        deployment = Mock(project_id="1", form_id="form", schema={"repeats": ["inspection_findings"]})
+        row = {
+            "__id": "uuid:visit",
+            "inspection_findings": [{"finding_category": "outside_lml", "finding_photo": "evidence.jpg"}],
+        }
+        submissions = Mock(json=Mock(return_value={"value": [row]}))
+        attachments = Mock(json=Mock(return_value=[{"name": "evidence.jpg"}]))
+        request.side_effect = [submissions, attachments, submissions, attachments]
+
+        synchronized = list(OdkProvider().submissions(deployment))[0]
+        # The current schema can omit findings even when earlier published forms contain them.
+        deployment.schema = {"repeats": []}
+        deployment.versions.filter.return_value.exists.return_value = True
+        refreshed = OdkProvider().submission(deployment, "uuid:visit")
+
+        for index in (0, 2):
+            path = request.call_args_list[index].args[1]
+            self.assertEqual(parse_qs(urlsplit(path).query)["$expand"], ["*"])
+        self.assertEqual(synchronized.data["inspection_findings"], row["inspection_findings"])
+        self.assertEqual(refreshed.data["inspection_findings"], row["inspection_findings"])
 
     @patch("apps.integrations.odk.request")
     def test_adapter_does_not_create_form_after_auth_failure(self, request):

@@ -6,10 +6,12 @@ from apps.integrations import collection, odk
 from apps.integrations.models import CollectionSubmission, CollectorGrant
 from apps.integrations.providers import CollectionError, provider
 from apps.integrations.submissions import (
+    INSPECTION_FINDINGS_GATE,
     extract_scores,
     form_schema_from_xlsform,
     point_accuracies,
     submission_answers,
+    submission_findings,
 )
 from apps.integrations.submissions import flatten_answers as flatten
 from apps.integrations.submission_activity import entry_metadata, submission_activity
@@ -130,16 +132,17 @@ class CollectionSubmissionSerializer(serializers.Serializer):
         display_data = {**data, "_attachments": obj.data.get("_attachments", [])}
         version, schema = self.version_and_schema(obj)
         answers = submission_answers(display_data, schema)
+        findings = submission_findings(obj.data, schema, attachments)
+        findings_answer = obj.data.get(INSPECTION_FINDINGS_GATE)
+        media_urls = {item["index"]: item["url"] for item in attachments}
         accuracies = point_accuracies(obj.data)
         for answer in answers:
             accuracy = accuracies.get(answer["name"])
             if accuracy is not None:
                 answer["accuracy"] = accuracy
-            for media in answer.get("media", []):
-                media["url"] = (
-                    f"/collection-submissions/{obj.pk}/attachments/{media['index']}/"
-                    f"?v={media_version}"
-                )
+        for entry in (*answers, *findings):
+            for media in entry.get("media", []):
+                media["url"] = media_urls[media["index"]]
         return {
             "review": review_payload(obj),
             "quality_warnings": quality_warnings(obj),            "id": obj.pk,
@@ -167,6 +170,8 @@ class CollectionSubmissionSerializer(serializers.Serializer):
             "entry": entry_metadata(obj.data),
             "scores": extract_scores(data, schema),
             "answers": answers,
+            "findings": findings,
+            "findings_reported": findings_answer == "yes" if findings_answer in ("yes", "no") else None,
             "attachments": attachments,
             **({"corrections": correction_history(obj, schema)} if self.with_corrections else {}),
             "form_url": collection.deployment_url(obj.deployment),
@@ -335,6 +340,7 @@ class CollectorAccess(APIView):
                 default=list,
             )
             checklist_id = serializers.IntegerField(min_value=1, required=False)
+            autosend = serializers.ChoiceField(choices=odk.AUTOSEND_MODES, default="off")
 
         values = validated(Input, request.data)
         checklist_ids = values.get("checklist_ids") or (
@@ -347,7 +353,9 @@ class CollectorAccess(APIView):
         user = get_object_or_404(get_user_model(), pk=pk)
         try:
             response = Response(
-                collection.provision(request.user, user, checklist_ids),
+                collection.provision(
+                    request.user, user, checklist_ids, autosend=values["autosend"]
+                ),
                 status=201,
             )
             response["Cache-Control"] = "no-store"

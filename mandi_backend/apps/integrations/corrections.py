@@ -21,7 +21,7 @@ from apps.accounts.services import require
 from .models import CollectionSubmission, SubmissionCorrection
 from .providers import CollectionError, provider
 from .reviews import is_submitter
-from .submissions import flatten_answers, group_name, submission_answers
+from .submissions import INSPECTION_FINDINGS_GATE, flatten_answers, group_name, submission_answers
 
 EDITABLE_TYPE_PREFIXES = (
     "text",
@@ -58,7 +58,7 @@ def _question_type(schema, name):
 
 
 def _is_editable(name, question_type):
-    if str(name).startswith(("_", "meta")) or name == "establishment_id":
+    if str(name).startswith(("_", "meta")) or name in {"establishment_id", INSPECTION_FINDINGS_GATE}:
         return False
     kind = question_type.casefold()
     return (
@@ -168,7 +168,7 @@ def correction_form(actor, pk):
     attachments = []
     repeat_questions, repeat_groups = _repeat_state(schema, submission)
     for name in order:
-        if not name:
+        if not name or (name == "agreed_corrective_actions" and INSPECTION_FINDINGS_GATE in submission.data):
             continue
         question_type = _question_type(schema, name)
         label = labels.get(name) or name

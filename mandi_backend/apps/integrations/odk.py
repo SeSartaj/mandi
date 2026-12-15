@@ -4,7 +4,7 @@ import io
 import json
 import zlib
 from base64 import b64encode
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 import requests
 import segno
@@ -12,19 +12,14 @@ from django.conf import settings
 from django.utils.dateparse import parse_datetime
 
 from .providers import CollectionError, RemoteSubmission
+from .submissions import INSPECTION_FINDINGS_GROUP
 
 
 AUTOSEND_MODES = ("off", "wifi_only", "cellular_only", "wifi_and_cellular")
 
 
-def settings_payload(server_url, project_name="Mandi"):
-    """Settings a device gets when it scans the access QR code from Mandi.
-
-    ``autosend`` is what makes finalized forms upload as soon as the device has
-    connectivity again; without it they wait in "Ready to send" until someone
-    taps Send. Collect ignores unknown values, but send a known one anyway.
-    """
-    mode = settings.ODK_AUTOSEND if settings.ODK_AUTOSEND in AUTOSEND_MODES else "wifi_and_cellular"
+def settings_payload(server_url, project_name="Mandi", *, autosend="off"):
+    """Configure submission sending for a Collect project."""
     payload = {
         "general": {
             "server_url": server_url,
@@ -32,20 +27,19 @@ def settings_payload(server_url, project_name="Mandi"):
             # checks again periodically, so no manual "Get Blank Form" is needed.
             "form_update_mode": "previously_downloaded",
             "periodic_form_updates_check": "every_fifteen_minutes",
-            "autosend": mode,
+            "autosend": autosend,
         },
         "admin": {},
         "project": {"name": project_name, "icon": "M", "color": "#005a5a"},
     }
     if settings.ODK_AUTOSEND_LOCKED:
-        # Hide the switch so collectors cannot turn automatic sending off.
         payload["admin"]["change_autosend"] = False
     return payload
 
 
-def build_settings_qr(server_url, project_name="Mandi"):
+def build_settings_qr(server_url, project_name="Mandi", *, autosend="off"):
     """Build an ODK Collect settings QR (zlib + base64 JSON, per Collect docs)."""
-    payload = settings_payload(server_url, project_name)
+    payload = settings_payload(server_url, project_name, autosend=autosend)
     encoded = b64encode(zlib.compress(json.dumps(payload).encode("utf-8")))
     buffer = io.BytesIO()
     segno.make(encoded, micro=False).save(buffer, kind="png", scale=6, border=2)
@@ -213,15 +207,29 @@ class OdkProvider:
             headers={"Content-Type": content_type or "application/octet-stream"},
         )
 
+    @staticmethod
+    def _includes_findings(deployment):
+        schema = getattr(deployment, "schema", None)
+        if not isinstance(schema, dict):
+            return False
+        if INSPECTION_FINDINGS_GROUP in (schema.get("repeats") or []):
+            return True
+        versions = getattr(deployment, "versions", None)
+        return versions is not None and versions.filter(
+            schema__repeats__contains=[INSPECTION_FINDINGS_GROUP]
+        ).exists()
+
     def submission(self, deployment, submission_id):
         """One projected OData row, used to refresh Mandi right after an edit."""
-        from urllib.parse import urlencode
 
         escaped = submission_id.replace("'", "''")
+        params = {"$filter": f"__id eq '{escaped}'", "$top": 1}
+        if self._includes_findings(deployment):
+            params["$expand"] = "*"
         path = (
             form_path(deployment.project_id, deployment.form_id)
             + ".svc/Submissions?"
-            + urlencode({"$filter": f"__id eq '{escaped}'", "$top": 1})
+            + urlencode(params)
         )
         payload = request("GET", path).json()
         for data in payload.get("value", []):
@@ -425,9 +433,10 @@ class OdkProvider:
             form_path(deployment.project_id, deployment.form_id)
             + ".svc/Submissions?$top=250"
         )
+        if self._includes_findings(deployment):
+            path += "&$expand=*"
         # A small overlap tolerates clock skew and retries boundary records.
         from datetime import timedelta
-        from urllib.parse import urlencode
         cursor = getattr(deployment, "last_synced_at", None)
         if cursor is not None and not hasattr(cursor, "_mock_name"):
             since = (cursor - timedelta(minutes=5)).isoformat()
@@ -549,7 +558,7 @@ class OdkProvider:
             if not self._missing(exc):
                 raise
 
-    def collector_configuration(self, project_id, token):
+    def collector_configuration(self, project_id, token, *, autosend="off"):
         project_id = str(int(project_id))
         try:
             project_name = (
@@ -558,9 +567,12 @@ class OdkProvider:
             )
         except CollectionError:
             project_name = f"Mandi project {project_id}"
-        server_url = f"{settings.ODK_PUBLIC_URL.rstrip('/')}/v1/key/{quote(token, safe='')}/projects/{project_id}"
+        # Central's key alphabet includes ! and $, both valid in a URL path.
+        # GIC Collect can escape an already encoded key a second time.
+        url_key = quote(token, safe="!$")
+        server_url = f"{settings.ODK_PUBLIC_URL.rstrip('/')}/v1/key/{url_key}/projects/{project_id}"
         return {
             "server_url": server_url,
-            "qr": build_settings_qr(server_url, project_name),
+            "qr": build_settings_qr(server_url, project_name, autosend=autosend),
             "message": "Scan this QR in ODK Collect, or save the server URL. Mandi does not store the token.",
         }

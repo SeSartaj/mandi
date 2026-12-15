@@ -301,6 +301,14 @@ export type SubmissionAnswer = {
   accuracy?: number | null;
   media: SubmissionAnswerMedia[];
 };
+export type SubmissionFinding = {
+  category: string;
+  label: string;
+  label_translations: Record<string, string>;
+  note: string;
+  has_evidence: boolean;
+  media: SubmissionAnswerMedia[];
+};
 export type ReviewStatus = "pending" | "approved" | "needs_correction" | "rejected";
 export type SubmissionReviewEvent = {
   id: number;
@@ -372,6 +380,8 @@ export type Submission = {
   entry?: SubmissionEntry;
   scores: SubmissionScores;
   answers: SubmissionAnswer[];
+  findings?: SubmissionFinding[];
+  findings_reported?: boolean | null;
   attachments: SubmissionAttachment[];
   corrections?: SubmissionCorrectionEntry[];
   form_url: string | null;
