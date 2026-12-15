@@ -117,6 +117,9 @@ exit 0
         self.assertIn("rewrite * /api/v1/web-form-manifest/", caddyfile)
         self.assertIn("handle /f/icon-192.png", caddyfile)
         self.assertIn("handle /f/icon-512.png", caddyfile)
+        self.assertIn("handle /f/collect/*", caddyfile)
+        self.assertIn("rewrite * /portal.html", caddyfile)
+        self.assertIn("file_server", caddyfile)
         dockerfile = (ROOT / "deploy" / "proxy.Dockerfile").read_text()
         self.assertIn("COPY webforms-pwa /etc/caddy/webforms-pwa", dockerfile)
         script = (ROOT / "deploy" / "webforms-pwa" / "wf-init-check.js").read_text()
@@ -135,6 +138,16 @@ exit 0
         self.assertIn("flushQueue", worker)
         self.assertIn("FLUSH_QUEUE", script)
         self.assertIn("mandi-offline-queue", script)
+        self.assertIn("/api/v1/web-form-portal/", script)
+        self.assertIn("mandi-portal-url", script)
+        self.assertIn("mandi-portal-back", script)
+        self.assertIn("'/api/v1/web-form-portal/'", worker)
+        portal = (ROOT / "deploy" / "webforms-pwa" / "portal.html").read_text()
+        self.assertIn("/api/v1/web-form-portal/", portal)
+        self.assertIn("mandi-webforms-v2", portal)
+        self.assertIn("discoverStaticAssets", portal)
+        self.assertIn("prefetchForm", portal)
+        self.assertIn("mandi-portal-url", portal)
 
     def test_setup_generates_secrets_once_and_never_executes_dotenv(self):
         path = self.root / ".env"

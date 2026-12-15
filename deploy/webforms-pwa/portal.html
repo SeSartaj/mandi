@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0f5b4c">
+    <title>My Forms</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+    <script src="/wf-init-check.js" defer></script>
+    <style>
+      :root {
+        --brand: #0f5b4c;
+        --brand-dark: #0a4137;
+        --brand-soft: #e7f3ef;
+        --ink: #14201d;
+        --muted: #5b6b66;
+        --line: #dbe5e1;
+        --bg: #f3f6f5;
+        --card: #ffffff;
+        --ready-bg: #e2f5ec;
+        --ready-ink: #166149;
+        --need-bg: #fff2d9;
+        --need-ink: #805600;
+        --error-bg: #fde8e6;
+        --error-ink: #9d2c22;
+        --radius: 16px;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; min-height: 100%; }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+        padding-bottom: calc(24px + env(safe-area-inset-bottom));
+      }
+      button { font: inherit; }
+      .app { max-width: 760px; margin: 0 auto; min-height: 100vh; }
+      .topbar {
+        background: linear-gradient(135deg, var(--brand-dark), var(--brand));
+        color: #fff;
+        padding: calc(14px + env(safe-area-inset-top)) 16px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border-radius: 0 0 22px 22px;
+        box-shadow: 0 4px 16px rgba(10, 65, 55, 0.16);
+      }
+      .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+      .logo {
+        width: 42px; height: 42px; flex: 0 0 42px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.16);
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        display: grid; place-items: center;
+        font-weight: 800; font-size: 20px; letter-spacing: -0.04em;
+      }
+      .brand h1 { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.2; }
+      .brand p {
+        margin: 3px 0 0; font-size: 12.5px; opacity: 0.86;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        max-width: 46vw;
+      }
+      .top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+      .net-pill {
+        display: inline-flex; align-items: center; gap: 5px;
+        border-radius: 999px; padding: 5px 9px;
+        font-size: 11.5px; font-weight: 650;
+        background: rgba(255, 255, 255, 0.16);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+      }
+      .net-dot { width: 7px; height: 7px; border-radius: 50%; background: #9ef0c8; }
+      .net-pill.offline .net-dot { background: #ffd27a; }
+      .install-btn {
+        border: 1px solid rgba(255, 255, 255, 0.38);
+        background: rgba(255, 255, 255, 0.16);
+        color: #fff; border-radius: 999px;
+        padding: 6px 10px; font-size: 12px; font-weight: 650;
+        cursor: pointer;
+      }
+      .content { padding: 14px 14px 0; }
+      .notice {
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: #eaf0ff;
+        color: #253c72;
+        font-size: 13px;
+        border: 1px solid #d5e0ff;
+      }
+      .sync-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 13px 14px;
+        margin-bottom: 14px;
+        box-shadow: 0 1px 2px rgba(20, 32, 29, 0.04);
+      }
+      .sync-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+      .sync-copy { min-width: 0; flex: 1 1 180px; }
+      .sync-title { display: block; font-size: 14px; font-weight: 700; }
+      .sync-detail { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+      .primary-btn {
+        border: 0; border-radius: 12px;
+        background: var(--brand); color: #fff;
+        font-weight: 650; font-size: 13px;
+        padding: 10px 13px; cursor: pointer;
+        min-height: 40px;
+        box-shadow: 0 2px 4px rgba(15, 91, 76, 0.2);
+      }
+      .primary-btn:disabled { opacity: 0.65; cursor: default; }
+      .progress-wrap {
+        margin-top: 10px; height: 7px; border-radius: 999px;
+        background: #e8efec; overflow: hidden;
+      }
+      .progress-bar { height: 100%; width: 0; background: var(--brand); transition: width 0.2s ease; }
+      .error-box {
+        background: var(--error-bg); color: var(--error-ink);
+        border: 1px solid #f4c4be; border-radius: 14px;
+        padding: 12px 14px; margin-bottom: 14px;
+      }
+      .forms-list { display: grid; gap: 11px; }
+      .form-card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 13px 13px 13px;
+        display: flex; flex-direction: column; gap: 11px;
+        box-shadow: 0 1px 2px rgba(20, 32, 29, 0.04);
+      }
+      .form-head { display: flex; align-items: flex-start; gap: 11px; }
+      .form-index {
+        width: 36px; height: 36px; flex: 0 0 36px;
+        border-radius: 11px;
+        background: var(--brand-soft);
+        color: var(--brand-dark);
+        display: grid; place-items: center;
+        font-weight: 800; font-size: 15px;
+      }
+      .form-main { min-width: 0; flex: 1; }
+      .form-name { margin: 0; font-size: 15.5px; line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
+      .form-error { margin: 5px 0 0; color: var(--error-ink); font-size: 12.5px; overflow-wrap: anywhere; }
+      .badge {
+        display: inline-flex; align-items: center; gap: 5px;
+        width: fit-content; border-radius: 999px;
+        padding: 4px 9px; font-size: 11.5px; font-weight: 650;
+        white-space: nowrap;
+      }
+      .badge.ready { background: var(--ready-bg); color: var(--ready-ink); }
+      .badge.needs { background: var(--need-bg); color: var(--need-ink); }
+      .badge.preparing { background: #e8f0ff; color: #264b8c; }
+      .badge.error { background: var(--error-bg); color: var(--error-ink); }
+      .form-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .offline-meta { color: var(--muted); font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+      .open-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        text-decoration: none; border-radius: 12px;
+        background: var(--brand); color: #fff;
+        padding: 10px 14px; min-height: 42px;
+        font-size: 13.5px; font-weight: 700;
+        flex-shrink: 0;
+        box-shadow: 0 2px 4px rgba(15, 91, 76, 0.18);
+      }
+      .open-btn[aria-disabled="true"] {
+        background: #e6ece9; color: #7c8a85; box-shadow: none; pointer-events: auto;
+      }
+      .empty {
+        background: var(--card); border: 1px dashed #cbd9d4; border-radius: var(--radius);
+        padding: 28px 18px; text-align: center; color: var(--muted);
+      }
+      .loading {
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        padding: 36px 12px; color: var(--muted);
+      }
+      .spinner {
+        width: 20px; height: 20px; border-radius: 50%;
+        border: 2.5px solid #d6e2de; border-top-color: var(--brand);
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .fatal {
+        background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 22px 16px; text-align: center;
+      }
+      .fatal p { margin: 0 0 14px; color: var(--muted); }
+      .toast {
+        position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom));
+        transform: translateX(-50%); z-index: 100000;
+        background: #14201d; color: #fff;
+        border-radius: 999px; padding: 9px 15px;
+        font-size: 12.5px; max-width: calc(100vw - 32px);
+        text-align: center; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+      }
+      [hidden] { display: none !important; }
+      @media (min-width: 620px) {
+        .content { padding: 18px 20px 0; }
+        .form-card { padding: 15px 16px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="logo" aria-hidden="true">M</div>
+          <div>
+            <h1 id="page-title">My Forms</h1>
+            <p id="employee-name"></p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span id="net-pill" class="net-pill">
+            <span class="net-dot" aria-hidden="true"></span>
+            <span id="net-label">Online</span>
+          </span>
+          <button id="install-btn" class="install-btn" type="button" hidden>Install</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <div id="offline-note" class="notice" hidden></div>
+
+        <section id="sync-card" class="sync-card" hidden>
+          <div class="sync-row">
+            <div class="sync-copy">
+              <strong id="sync-title" class="sync-title"></strong>
+              <span id="sync-detail" class="sync-detail"></span>
+            </div>
+            <button id="prefetch-btn" class="primary-btn" type="button"></button>
+          </div>
+          <div id="progress-wrap" class="progress-wrap" hidden>
+            <div id="progress-bar" class="progress-bar"></div>
+          </div>
+        </section>
+
+        <div id="error-box" class="error-box" hidden></div>
+        <div id="forms-list" class="forms-list" aria-live="polite"></div>
+        <div id="empty" class="empty" hidden></div>
+        <div id="loading" class="loading">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="loading-text">Loading forms…</span>
+        </div>
+        <div id="fatal" class="fatal" hidden>
+          <p id="fatal-text"></p>
+          <button id="retry-btn" class="primary-btn" type="button"></button>
+        </div>
+      </div>
+    </div>
+    <div id="toast" class="toast" role="status" hidden></div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        var CACHE_NAME = 'mandi-webforms-v2';
+        var PORTAL_DATA_PREFIX = 'mandi-portal-data:';
+        var STATIC_MANIFEST_KEY = 'mandi-portal-static-v1';
+        var TOKEN = '';
+        var parts = location.pathname.split('/').filter(Boolean);
+        if (parts.length >= 3 && parts[0] === 'f' && parts[1] === 'collect') {
+          try { TOKEN = decodeURIComponent(parts[2]); } catch (e) { TOKEN = parts[2]; }
+        }
+
+        var TEXT = {
+          en: {
+            title: 'My Forms',
+            loading: 'Loading forms…',
+            online: 'Online',
+            offline: 'Offline',
+            install: 'Install',
+            retry: 'Try again',
+            allOffline: 'Make all forms available offline',
+            preparing: 'Preparing offline…',
+            readySummary: 'All forms are available offline.',
+            partialSummary: 'Some forms are not available offline yet.',
+            readyDetail: 'You can open and submit these forms without internet.',
+            offlineReady: 'Available offline',
+            needsNetwork: 'Needs internet',
+            preparingBadge: 'Preparing…',
+            unavailable: 'Unavailable',
+            open: 'Open form',
+            noForms: 'No forms are assigned to you yet.',
+            invalid: 'This forms link is no longer available.',
+            loadError: 'Could not load your forms. Check your connection and try again.',
+            offlineFirst: 'Connect to the internet once to load your forms.',
+            offlineNotice: 'You are offline. Forms saved on this device are available below.',
+            prefetchError: 'Some forms could not be downloaded. Try again while connected.',
+            progress: 'Preparing {done} of {total}…',
+            allReady: 'All ready',
+            partlyReady: '{ready} of {total} ready for offline use',
+            statusNeeds: 'Open this form once while online to cache it for offline use.'
+          },
+          fa: {
+            title: 'فورم‌های من',
+            loading: 'در حال بارگذاری فورم‌ها…',
+            online: 'آنلاین',
+            offline: 'آفلاین',
+            install: 'نصب',
+            retry: 'تلاش دوباره',
+            allOffline: 'آماده‌سازی همه فورم‌ها برای حالت آفلاین',
+            preparing: 'در حال آماده‌سازی آفلاین…',
+            readySummary: 'همه فورم‌ها آفلاین آماده هستند.',
+            partialSummary: 'برخی فورم‌ها هنوز آفلاین آماده نیستند.',
+            readyDetail: 'می‌توانید این فورم‌ها را بدون انترنت باز و ثبت کنید.',
+            offlineReady: 'آفلاین آماده است',
+            needsNetwork: 'نیاز به انترنت',
+            preparingBadge: 'در حال آماده‌سازی…',
+            unavailable: 'در دسترس نیست',
+            open: 'بازکردن فورم',
+            noForms: 'هنوز هیچ فورمی برای شما تعیین نشده است.',
+            invalid: 'این لینک فورم‌ها دیگر معتبر نیست.',
+            loadError: 'بارگذاری فورم‌ها ممکن نشد. اتصال خود را بررسی کرده و دوباره تلاش کنید.',
+            offlineFirst: 'برای بارگذاری فورم‌ها یک بار به انترنت وصل شوید.',
+            offlineNotice: 'شما آفلاین هستید. فورم‌های ذخیره‌شده در این دستگاه در زیر موجود است.',
+            prefetchError: 'برخی فورم‌ها ذخیره نشدند. در حالت آنلاین دوباره تلاش کنید.',
+            progress: 'آماده‌سازی {done} از {total}…',
+            allReady: 'همه آماده است',
+            partlyReady: '{ready} از {total} فورم برای آفلاین آماده است',
+            statusNeeds: 'این فورم را یک بار در حالت آنلاین باز کنید تا برای آفلاین ذخیره شود.'
+          },
+          ps: {
+            title: 'زما فورمې',
+            loading: 'فورمې بارېږي…',
+            online: 'آنلاین',
+            offline: 'آفلاین',
+            install: 'نصب',
+            retry: 'بیا هڅه',
+            allOffline: 'ټولې فورمې آفلاین چمتو کول',
+            preparing: 'آفلاین چمتو کېږي…',
+            readySummary: 'ټولې فورمې آفلاین چمتو دي.',
+            partialSummary: 'ځینې فورمې لا آفلاین نه دي چمتو شوې.',
+            readyDetail: 'تاسو کولی شئ دا فورمې بې انټرنیټ خلاصې او ثبت کړئ.',
+            offlineReady: 'آفلاین چمتو',
+            needsNetwork: 'انټرنیټ ته اړتیا',
+            preparingBadge: 'چمتو کېږي…',
+            unavailable: 'نه شته',
+            open: 'فورمه خلاصول',
+            noForms: 'هیڅ فورمه لا تاسو ته نه ده ټاکل شوې.',
+            invalid: 'د فورمو دا لینک نور نه شته.',
+            loadError: 'فورمې بارېدلی نشو. اتصال وګورئ او بیا هڅه وکړئ.',
+            offlineFirst: 'د فورمو د بارولو لپاره یو ځل انټرنیټ سره وصل شئ.',
+            offlineNotice: 'تاسو آفلاین یاست. په دې وسیله کې خوندي فورمې لاندې شته.',
+            prefetchError: 'ځینې فورمې خوندي نشوې. آنلاین کې بیا هڅه وکړئ.',
+            progress: 'چمتو کېږي {done} له {total}…',
+            allReady: 'ټول چمتو',
+            partlyReady: '{ready} له {total} فورمو آفلاین چمتو دي',
+            statusNeeds: 'دې فورمې ته د آفلاین کار لپاره یو ځل آنلاین خلاص کړئ.'
+          }
+        };
+
+        function chooseLocale() {
+          var saved = '';
+          try { saved = localStorage.getItem('odk-web-forms-locale') || ''; } catch (e) {}
+          var raw = String(saved || navigator.language || 'en').toLowerCase();
+          if (raw.indexOf('fa') === 0 || raw.indexOf('prs') === 0 || raw.indexOf('dar') === 0) return 'fa';
+          if (raw.indexOf('ps') === 0 || raw.indexOf('pu') === 0) return 'ps';
+          return 'en';
+        }
+
+        var LOCALE = chooseLocale();
+        var S = TEXT[LOCALE] || TEXT.en;
+
+        function t(key, values) {
+          var value = S[key] || TEXT.en[key] || key;
+          if (!values) return value;
+          return value.replace(/\{(\w+)\}/g, function (_, name) {
+            return values[name] != null ? String(values[name]) : '';
+          });
+        }
+
+        if (LOCALE === 'fa' || LOCALE === 'ps') {
+          document.documentElement.lang = LOCALE;
+          document.documentElement.dir = 'rtl';
+        }
+
+        var state = {
+          data: null,
+          prefetching: false,
+          progress: null,
+          formStates: new Map(),
+          formEls: new Map(),
+          staticUrls: [],
+          allReady: false
+        };
+
+        var els = {
+          pageTitle: document.getElementById('page-title'),
+          employeeName: document.getElementById('employee-name'),
+          netPill: document.getElementById('net-pill'),
+          netLabel: document.getElementById('net-label'),
+          installBtn: document.getElementById('install-btn'),
+          offlineNote: document.getElementById('offline-note'),
+          syncCard: document.getElementById('sync-card'),
+          syncTitle: document.getElementById('sync-title'),
+          syncDetail: document.getElementById('sync-detail'),
+          prefetchBtn: document.getElementById('prefetch-btn'),
+          progressWrap: document.getElementById('progress-wrap'),
+          progressBar: document.getElementById('progress-bar'),
+          errorBox: document.getElementById('error-box'),
+          formsList: document.getElementById('forms-list'),
+          empty: document.getElementById('empty'),
+          loading: document.getElementById('loading'),
+          loadingText: document.getElementById('loading-text'),
+          fatal: document.getElementById('fatal'),
+          fatalText: document.getElementById('fatal-text'),
+          retryBtn: document.getElementById('retry-btn'),
+          toast: document.getElementById('toast')
+        };
+
+        document.title = t('title');
+        els.pageTitle.textContent = t('title');
+        els.loadingText.textContent = t('loading');
+        els.fatalText.textContent = t('invalid');
+        els.retryBtn.textContent = t('retry');
+        els.empty.textContent = t('noForms');
+        els.installBtn.textContent = t('install');
+        els.offlineNote.textContent = t('offlineNotice');
+        els.syncTitle.textContent = t('allOffline');
+        els.prefetchBtn.textContent = t('allOffline');
+        els.errorBox.textContent = t('prefetchError');
+
+        function readLocal(key) {
+          try {
+            var raw = localStorage.getItem(key);
+            return raw ? JSON.parse(raw) : null;
+          } catch (e) {
+            return null;
+          }
+        }
+
+        function writeLocal(key, value) {
+          try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+        }
+
+        function absoluteUrl(url) {
+          try { return new URL(url, location.origin).href; } catch (e) { return null; }
+        }
+
+        function cacheName() { return CACHE_NAME; }
+
+        function cacheHas(url) {
+          var abs = absoluteUrl(url);
+          if (!abs) return Promise.resolve(false);
+          return caches.open(cacheName()).then(function (cache) {
+            return cache.match(new Request(abs, { credentials: 'same-origin' }));
+          }).then(function (response) {
+            return !!response;
+          }).catch(function () { return false; });
+        }
+
+        function cacheJson(url) {
+          var abs = absoluteUrl(url);
+          if (!abs) return Promise.resolve(null);
+          return caches.open(cacheName()).then(function (cache) {
+            return cache.match(new Request(abs, { credentials: 'same-origin' }));
+          }).then(function (response) {
+            return response ? response.json() : null;
+          }).catch(function () { return null; });
+        }
+
+        function request(url, timeoutMs) {
+          var controller = new AbortController();
+          var timer = setTimeout(function () { controller.abort(); }, timeoutMs || 30000);
+          return fetch(url, {
+            credentials: 'same-origin',
+            signal: controller.signal
+          }).finally(function () {
+            clearTimeout(timer);
+          });
+        }
+
+        async function fetchJson(url, timeoutMs) {
+          var response = await request(url, timeoutMs);
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return await response.json();
+        }
+
+        async function fetchText(url, timeoutMs) {
+          var response = await request(url, timeoutMs);
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return await response.text();
+        }
+
+        async function fetchBinary(url, timeoutMs) {
+          var response = await request(url, timeoutMs || 60000);
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          await response.arrayBuffer();
+        }
+
+        async function ensureWorker() {
+          if (!('serviceWorker' in navigator)) return false;
+          try {
+            await navigator.serviceWorker.ready;
+            if (!navigator.serviceWorker.controller) {
+              await new Promise(function (resolve) {
+                var done = false;
+                function finish() {
+                  if (done) return;
+                  done = true;
+                  resolve();
+                }
+                navigator.serviceWorker.addEventListener('controllerchange', finish, { once: true });
+                setTimeout(finish, 3500);
+              });
+            }
+            return !!navigator.serviceWorker.controller;
+          } catch (e) {
+            return false;
+          }
+        }
+
+        function updateNetworkUi(forceOffline) {
+          var online = !forceOffline && navigator.onLine !== false;
+          els.netPill.classList.toggle('offline', !online);
+          els.netLabel.textContent = online ? t('online') : t('offline');
+          els.offlineNote.hidden = online;
+        }
+
+        var toastTimer = null;
+        function toast(message) {
+          els.toast.textContent = message;
+          els.toast.hidden = false;
+          if (toastTimer) clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () { els.toast.hidden = true; }, 3500);
+        }
+
+        function formApiUrl() {
+          return new URL('/api/v1/web-form-portal/' + encodeURIComponent(TOKEN) + '/', location.origin).href;
+        }
+
+        function savePortalData(data) {
+          writeLocal(PORTAL_DATA_PREFIX + TOKEN, { data: data, savedAt: Date.now() });
+        }
+
+        function loadStoredPortalData() {
+          var stored = readLocal(PORTAL_DATA_PREFIX + TOKEN);
+          return stored && stored.data ? stored.data : null;
+        }
+
+        async function fetchPortalData() {
+          var apiUrl = formApiUrl();
+          if (navigator.onLine === false) {
+            var offlineStored = loadStoredPortalData();
+            if (offlineStored) return offlineStored;
+            var offlineCached = await cacheJson(apiUrl);
+            if (offlineCached) return offlineCached;
+            throw new Error('offline');
+          }
+          try {
+            var response = await request(apiUrl, 20000);
+            if (response.status === 404) {
+              var error = new Error('not-found');
+              error.portalNotFound = true;
+              throw error;
+            }
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            var data = await response.json();
+            savePortalData(data);
+            return data;
+          } catch (err) {
+            if (err && err.portalNotFound) throw err;
+            var stored = loadStoredPortalData();
+            if (stored) return stored;
+            var cached = await cacheJson(apiUrl);
+            if (cached) return cached;
+            throw err;
+          }
+        }
+
+        function showFatal(message) {
+          els.loading.hidden = true;
+          els.syncCard.hidden = true;
+          els.empty.hidden = true;
+          els.formsList.hidden = true;
+          els.errorBox.hidden = true;
+          els.fatal.hidden = false;
+          els.fatalText.textContent = message;
+        }
+
+        function showLoading() {
+          els.loading.hidden = false;
+          els.fatal.hidden = true;
+          els.formsList.hidden = false;
+        }
+
+        function parseFormUrl(form) {
+          var urlObj = null;
+          try { urlObj = new URL(form.url, location.origin); } catch (e) {}
+          var pathParts = urlObj ? urlObj.pathname.split('/').filter(Boolean) : [];
+          var enketoId = form.enketo_id || (pathParts.length >= 2 && pathParts[0] === 'f' ? decodeURIComponent(pathParts[1]) : '');
+          var token = form.token || (urlObj ? (urlObj.searchParams.get('st') || '') : '');
+          return { urlObj: urlObj, enketoId: enketoId, token: token };
+        }
+
+        function formMetadataUrl(form) {
+          var parsed = parseFormUrl(form);
+          if (!parsed.enketoId || !parsed.token) return null;
+          return new URL(
+            '/v1/form-links/' + encodeURIComponent(parsed.enketoId) +
+            '/form?st=' + encodeURIComponent(parsed.token),
+            location.origin
+          ).href;
+        }
+
+        function attachmentsListUrl(form, projectId, xmlFormId) {
+          var parsed = parseFormUrl(form);
+          if (!projectId || !xmlFormId || !parsed.token) return null;
+          return new URL(
+            '/v1/projects/' + encodeURIComponent(projectId) +
+            '/forms/' + encodeURIComponent(xmlFormId) +
+            '/attachments?st=' + encodeURIComponent(parsed.token),
+            location.origin
+          ).href;
+        }
+
+        function formXmlUrl(form, projectId, xmlFormId) {
+          var parsed = parseFormUrl(form);
+          if (!projectId || !xmlFormId || !parsed.token) return null;
+          return new URL(
+            '/v1/projects/' + encodeURIComponent(projectId) +
+            '/forms/' + encodeURIComponent(xmlFormId) +
+            '.xml?st=' + encodeURIComponent(parsed.token),
+            location.origin
+          ).href;
+        }
+
+        function attachmentUrl(form, projectId, xmlFormId, name) {
+          var parsed = parseFormUrl(form);
+          if (!projectId || !xmlFormId || !parsed.token || !name) return null;
+          return new URL(
+            '/v1/projects/' + encodeURIComponent(projectId) +
+            '/forms/' + encodeURIComponent(xmlFormId) +
+            '/attachments/' + encodeURIComponent(name) +
+            '?st=' + encodeURIComponent(parsed.token),
+            location.origin
+          ).href;
+        }
+
+        function createFormCard(form, index) {
+          var card = document.createElement('article');
+          card.className = 'form-card';
+
+          var head = document.createElement('div');
+          head.className = 'form-head';
+
+          var number = document.createElement('div');
+          number.className = 'form-index';
+          number.setAttribute('aria-hidden', 'true');
+          number.textContent = String(index + 1);
+
+          var main = document.createElement('div');
+          main.className = 'form-main';
+
+          var name = document.createElement('h2');
+          name.className = 'form-name';
+          name.textContent = form.checklist_name || ('Form ' + (index + 1));
+          main.appendChild(name);
+
+          if (form.error) {
+            var error = document.createElement('p');
+            error.className = 'form-error';
+            error.textContent = form.error;
+            main.appendChild(error);
+          }
+
+          head.appendChild(number);
+          head.appendChild(main);
+          card.appendChild(head);
+
+          var foot = document.createElement('div');
+          foot.className = 'form-foot';
+
+          var meta = document.createElement('div');
+          meta.className = 'offline-meta';
+
+          var badge = document.createElement('span');
+          badge.className = 'badge needs';
+          badge.textContent = form.url ? t('needsNetwork') : t('unavailable');
+          meta.appendChild(badge);
+
+          var open = document.createElement('a');
+          open.className = 'open-btn';
+          open.textContent = t('open');
+          if (form.url) {
+            open.href = form.url;
+            open.addEventListener('click', function () {
+              try {
+                sessionStorage.setItem('mandi-portal-url', location.pathname + location.search);
+              } catch (e) {}
+              var status = state.formStates.get(form.url);
+              if (navigator.onLine === false && status && status.status !== 'ready') {
+                event.preventDefault();
+                toast(t('statusNeeds'));
+              }
+            });
+          } else {
+            open.href = '#';
+            open.setAttribute('aria-disabled', 'true');
+            open.addEventListener('click', function (event) { event.preventDefault(); });
+          }
+          foot.appendChild(meta);
+          foot.appendChild(open);
+          card.appendChild(foot);
+
+          state.formEls.set(form.url || ('no-url-' + index), { card: card, badge: badge });
+          return card;
+        }
+
+        function render() {
+          var data = state.data || {};
+          var forms = Array.isArray(data.forms) ? data.forms : [];
+          if (data.employee) {
+            els.employeeName.textContent = data.employee;
+          }
+          els.loading.hidden = true;
+          els.fatal.hidden = true;
+          els.formsList.hidden = false;
+          els.formsList.textContent = '';
+          state.formEls.clear();
+          state.formStates.clear();
+
+          if (!forms.length) {
+            els.empty.hidden = false;
+            els.syncCard.hidden = true;
+            els.empty.textContent = t('noForms');
+            return;
+          }
+
+          els.empty.hidden = true;
+          els.syncCard.hidden = false;
+          forms.forEach(function (form, index) {
+            if (form.url) {
+              state.formStates.set(form.url, { status: 'needs', form: form });
+            }
+            els.formsList.appendChild(createFormCard(form, index));
+          });
+          updateSyncUi();
+          refreshStatuses();
+        }
+
+        function setFormStatus(form, status, label) {
+          if (!form.url) return;
+          var current = state.formStates.get(form.url) || { status: 'needs', form: form };
+          current.status = status;
+          current.form = form;
+          state.formStates.set(form.url, current);
+          var entry = state.formEls.get(form.url);
+          if (!entry) return;
+          entry.badge.className = 'badge ' + status;
+          entry.badge.textContent = label || (status === 'ready' ? t('offlineReady') : status === 'preparing' ? t('preparingBadge') : status === 'error' ? t('unavailable') : t('needsNetwork'));
+        }
+
+        function formsWithUrl() {
+          var forms = (state.data && Array.isArray(state.data.forms)) ? state.data.forms : [];
+          return forms.filter(function (form) { return form && form.url; });
+        }
+
+        function countReady() {
+          var ready = 0;
+          formsWithUrl().forEach(function (form) {
+            var status = state.formStates.get(form.url);
+            if (status && status.status === 'ready') ready += 1;
+          });
+          return ready;
+        }
+
+        function updateSyncUi() {
+          var forms = formsWithUrl();
+          var ready = countReady();
+          var total = forms.length;
+          state.allReady = total > 0 && ready === total && !state.prefetching;
+          els.prefetchBtn.disabled = state.prefetching || !total;
+          els.prefetchBtn.textContent = state.prefetching ? t('preparing') : t('allOffline');
+          if (state.prefetching && state.progress) {
+            els.syncTitle.textContent = t('preparing');
+            els.syncDetail.textContent = t('progress', {
+              done: state.progress.done,
+              total: state.progress.total
+            });
+            els.progressWrap.hidden = false;
+            var pct = state.progress.total ? Math.round((state.progress.done / state.progress.total) * 100) : 0;
+            els.progressBar.style.width = pct + '%';
+          } else if (total && ready === total) {
+            els.syncTitle.textContent = t('readySummary');
+            els.syncDetail.textContent = t('readyDetail');
+            els.progressWrap.hidden = true;
+          } else if (total) {
+            els.syncTitle.textContent = t('partialSummary');
+            els.syncDetail.textContent = t('partlyReady', { ready: ready, total: total });
+            els.progressWrap.hidden = true;
+          } else {
+            els.syncCard.hidden = true;
+          }
+        }
+
+        async function readCachedAttachments(form, projectId, xmlFormId) {
+          var listUrl = attachmentsListUrl(form, projectId, xmlFormId);
+          if (!listUrl) return [];
+          var list = await cacheJson(listUrl);
+          if (!Array.isArray(list)) return [];
+          return list
+            .filter(function (item) { return item && item.exists !== false && item.name; })
+            .map(function (item) { return item.name; });
+        }
+
+        async function checkFormCached(form) {
+          if (!form || !form.url) return false;
+          var pageCached = await cacheHas(form.url);
+          if (!pageCached) return false;
+          var metadataUrl = formMetadataUrl(form);
+          if (!metadataUrl) return false;
+          var meta = await cacheJson(metadataUrl);
+          if (!meta) return false;
+          var projectId = meta.projectId || form.project_id;
+          var xmlFormId = meta.xmlFormId || form.form_id;
+          if (!projectId || !xmlFormId) return false;
+          var listUrl = attachmentsListUrl(form, projectId, xmlFormId);
+          var xmlUrl = formXmlUrl(form, projectId, xmlFormId);
+          if (!listUrl || !xmlUrl) return false;
+          if (!(await cacheHas(listUrl)) || !(await cacheHas(xmlUrl))) return false;
+          var names = await readCachedAttachments(form, projectId, xmlFormId);
+          for (var i = 0; i < names.length; i += 1) {
+            var url = attachmentUrl(form, projectId, xmlFormId, names[i]);
+            if (url && !(await cacheHas(url))) return false;
+          }
+          return true;
+        }
+
+        async function staticAssetsReady() {
+          var list = readLocal(STATIC_MANIFEST_KEY);
+          if (!Array.isArray(list) || !list.length) return false;
+          for (var i = 0; i < list.length; i += 1) {
+            if (!(await cacheHas(list[i]))) return false;
+          }
+          return true;
+        }
+
+        async function refreshStatuses() {
+          var forms = formsWithUrl();
+          if (!forms.length) {
+            updateSyncUi();
+            return;
+          }
+          var staticOk = await staticAssetsReady();
+          for (var i = 0; i < forms.length; i += 1) {
+            var form = forms[i];
+            if (state.prefetching) {
+              var current = state.formStates.get(form.url);
+              if (current && current.status === 'preparing') continue;
+            }
+            var ready = staticOk && await checkFormCached(form);
+            if (!state.prefetching || ready) {
+              setFormStatus(form, ready ? 'ready' : 'needs');
+            }
+          }
+          updateSyncUi();
+        }
+
+        async function discoverStaticAssets(pageUrl) {
+          var assets = new Map();
+          function addPath(raw, base) {
+            if (!raw) return;
+            raw = String(raw).trim();
+            if (!raw || raw.indexOf('data:') === 0 || raw.indexOf('javascript:') === 0 || raw.indexOf('#') === 0) return;
+            var url;
+            try { url = new URL(raw, base || location.origin); } catch (e) { return; }
+            if (url.origin !== location.origin) return;
+            var path = url.pathname;
+            if (path === '/f/sw.js') return;
+            var allowed =
+              path.indexOf('/assets/') === 0 ||
+              path.indexOf('/f/icon-') === 0 ||
+              path === '/wf-init-check.js' ||
+              path === '/client-config.json' ||
+              path === '/site.webmanifest' ||
+              path === '/favicon.ico' ||
+              path === '/favicon-16x16.png' ||
+              path === '/favicon-32x32.png' ||
+              path === '/apple-touch-icon.png';
+            if (!allowed) return;
+            assets.set(url.href, path.indexOf('/assets/') === 0 ? (path.endsWith('.css') ? 'css' : path.endsWith('.js') ? 'js' : 'asset') : 'asset');
+          }
+
+          [
+            '/wf-init-check.js',
+            '/client-config.json',
+            '/favicon.ico',
+            '/favicon-16x16.png',
+            '/favicon-32x32.png',
+            '/apple-touch-icon.png',
+            '/f/icon-192.png',
+            '/f/icon-512.png'
+          ].forEach(function (path) { addPath(path, location.origin); });
+
+          var html = '';
+          try {
+            html = await fetchText(pageUrl, 30000);
+          } catch (e) {
+            throw new Error('Could not load the form shell.');
+          }
+          var attrRe = /\b(?:src|href)\s*=\s*["']([^"']+)["']/gi;
+          var match;
+          while ((match = attrRe.exec(html))) addPath(match[1], pageUrl);
+
+          var processed = new Map();
+          var limit = 90;
+          while (processed.size < limit) {
+            var next = null;
+            assets.forEach(function (kind, href) {
+              if (next) return;
+              if ((kind === 'js' || kind === 'css') && !processed.has(href)) next = { href: href, kind: kind };
+            });
+            if (!next) break;
+            processed.set(next.href, true);
+            var text = '';
+            try {
+              text = await fetchText(next.href, 30000);
+            } catch (e) {
+              continue;
+            }
+            if (next.kind === 'js') {
+              var assetRe = /(?:\.\.\/|\.\/|\/)?assets\/[A-Za-z0-9_.\/-]+\.(?:js|css|woff2?|png|svg|webp)/g;
+              var assetMatch;
+              while ((assetMatch = assetRe.exec(text))) {
+                var raw = assetMatch[0];
+                var index = raw.indexOf('assets/');
+                if (index >= 0) addPath('/' + raw.slice(index), location.origin);
+              }
+              var importRe = /["'](\.\.?\/[A-Za-z0-9_./-]+\.(?:js|css))["']/g;
+              var importMatch;
+              while ((importMatch = importRe.exec(text))) addPath(importMatch[1], next.href);
+            } else {
+              var cssRe = /url\(\s*["']?([^"')]+)["']?\s*\)/gi;
+              var cssMatch;
+              while ((cssMatch = cssRe.exec(text))) addPath(cssMatch[1], next.href);
+            }
+          }
+
+          var urls = Array.from(assets.keys());
+          for (var i = 0; i < urls.length; i += 1) {
+            var entry = assets.get(urls[i]);
+            if ((entry === 'js' || entry === 'css') && processed.has(urls[i])) continue;
+            try {
+              await fetchBinary(urls[i], 60000).catch(async function () {
+                await fetchText(urls[i], 30000);
+              });
+            } catch (e) {
+              // An optional asset (for example an icon) must not fail prefetch.
+            }
+          }
+          var verified = [];
+          for (var j = 0; j < urls.length; j += 1) {
+            if (await cacheHas(urls[j])) verified.push(urls[j]);
+          }
+          state.staticUrls = verified;
+          writeLocal(STATIC_MANIFEST_KEY, verified);
+          return verified;
+        }
+
+        async function prefetchForm(form) {
+          var parsed = parseFormUrl(form);
+          if (!parsed.urlObj) throw new Error('Missing form URL');
+          var pageResponse = await request(form.url, 30000);
+          if (!pageResponse.ok) throw new Error('HTTP ' + pageResponse.status);
+          await pageResponse.text();
+
+          var metadataUrl = formMetadataUrl(form);
+          if (!metadataUrl) throw new Error('Missing form identifiers');
+          var meta = await fetchJson(metadataUrl, 30000);
+          var projectId = meta.projectId || form.project_id;
+          var xmlFormId = meta.xmlFormId || form.form_id;
+          if (!projectId || !xmlFormId) throw new Error('Missing form metadata');
+
+          var listUrl = attachmentsListUrl(form, projectId, xmlFormId);
+          var xmlUrl = formXmlUrl(form, projectId, xmlFormId);
+          if (!listUrl || !xmlUrl) throw new Error('Missing form resource URL');
+          var list = await fetchJson(listUrl, 30000);
+          await fetchText(xmlUrl, 60000);
+          var names = Array.isArray(list) ? list
+            .filter(function (item) { return item && item.exists !== false && item.name; })
+            .map(function (item) { return item.name; }) : [];
+          for (var i = 0; i < names.length; i += 1) {
+            var url = attachmentUrl(form, projectId, xmlFormId, names[i]);
+            if (url) await fetchBinary(url, 60000);
+          }
+        }
+
+        async function prefetchAll(force) {
+          if (state.prefetching) return;
+          if (navigator.onLine === false) {
+            toast(t('offlineFirst'));
+            return;
+          }
+          var forms = formsWithUrl();
+          if (!forms.length) return;
+          state.prefetching = true;
+          state.progress = { done: 0, total: forms.length };
+          updateNetworkUi();
+          updateSyncUi();
+          var controlled = await ensureWorker();
+          if (!controlled) {
+            state.prefetching = false;
+            state.progress = null;
+            updateSyncUi();
+            toast(t('prefetchError'));
+            return;
+          }
+          var failed = false;
+          try {
+            var staticOk = force ? false : await staticAssetsReady();
+            if (!staticOk) {
+              await discoverStaticAssets(forms[0].url);
+            }
+          } catch (e) {
+            failed = true;
+          }
+          for (var i = 0; i < forms.length; i += 1) {
+            var form = forms[i];
+            state.progress.done = i;
+            updateSyncUi();
+            try {
+              if (!force && await checkFormCached(form)) {
+                setFormStatus(form, 'ready');
+              } else {
+                setFormStatus(form, 'preparing');
+                await prefetchForm(form);
+                setFormStatus(form, 'ready');
+              }
+            } catch (e) {
+              failed = true;
+              setFormStatus(form, 'needs');
+            }
+            state.progress.done = i + 1;
+            updateSyncUi();
+          }
+          state.prefetching = false;
+          state.progress = null;
+          await refreshStatuses();
+          updateSyncUi();
+          if (failed) toast(t('prefetchError'));
+        }
+
+        function updateData(data) {
+          state.data = data;
+          render();
+        }
+
+        async function boot() {
+          updateNetworkUi();
+          showLoading();
+          if (!TOKEN) {
+            showFatal(t('invalid'));
+            return;
+          }
+          var data;
+          try {
+            data = await fetchPortalData();
+          } catch (err) {
+            if (err && err.portalNotFound) {
+              showFatal(t('invalid'));
+            } else {
+              showFatal(navigator.onLine === false ? t('offlineFirst') : t('loadError'));
+            }
+            return;
+          }
+          updateData(data);
+          await refreshStatuses();
+          var connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+          var saveData = connection && connection.saveData;
+          if (navigator.onLine !== false && !saveData) {
+            var forms = formsWithUrl();
+            var allReady = forms.length && (await staticAssetsReady()) &&
+              (await Promise.all(forms.map(checkFormCached))).every(Boolean);
+            if (!allReady) prefetchAll(false);
+          }
+        }
+
+        els.prefetchBtn.addEventListener('click', function () { prefetchAll(true); });
+        els.retryBtn.addEventListener('click', function () {
+          els.fatal.hidden = true;
+          els.loading.hidden = false;
+          boot();
+        });
+
+        window.addEventListener('online', function () {
+          updateNetworkUi();
+          refreshStatuses().then(function () { prefetchAll(false); });
+        });
+        window.addEventListener('offline', function () {
+          updateNetworkUi();
+          refreshStatuses();
+        });
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') {
+            updateNetworkUi();
+            refreshStatuses();
+          }
+        });
+
+        var deferredPrompt = null;
+        window.addEventListener('beforeinstallprompt', function (event) {
+          event.preventDefault();
+          deferredPrompt = event;
+          els.installBtn.hidden = false;
+        });
+        els.installBtn.addEventListener('click', function () {
+          if (!deferredPrompt) return;
+          deferredPrompt.prompt();
+          deferredPrompt.userChoice.then(function () {
+            deferredPrompt = null;
+            els.installBtn.hidden = true;
+          }).catch(function () {
+            deferredPrompt = null;
+          });
+        });
+        window.addEventListener('appinstalled', function () {
+          els.installBtn.hidden = true;
+        });
+
+        boot();
+      })();
+    </script>
+  </body>
+</html>

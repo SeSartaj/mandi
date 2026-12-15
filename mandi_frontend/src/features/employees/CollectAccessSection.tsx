@@ -36,6 +36,7 @@ import type {
   NewCollectorCredential,
   ProvisionResult,
   WebFormLinkEntry,
+  WebFormPortalLink,
 } from "@/lib/api";
 
 type Props = {
@@ -59,6 +60,100 @@ async function copyQrImage(qr: string) {
   }
   const image = await (await fetch(qr)).blob();
   await navigator.clipboard.write([new ClipboardItem({ [image.type]: image })]);
+}
+
+function WebFormPortalCard({
+  portal,
+  compact = false,
+}: {
+  portal: WebFormPortalLink;
+  compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const urlId = useId();
+  const url = portal.url ?? "";
+  return (
+    <article className="space-y-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h3 className="font-semibold">{t("Employee web app")}</h3>
+          <p className="text-muted-foreground text-xs">
+            {t("{{count}} checklists in one web app", { count: portal.checklist_count })}
+          </p>
+        </div>
+        {portal.qr ? (
+          <img
+            src={portal.qr}
+            alt={t("Web app QR code")}
+            className={
+              compact
+                ? "w-28 rounded border bg-white p-2"
+                : "w-40 rounded border bg-white p-2"
+            }
+          />
+        ) : (
+          <QrCode className="text-muted-foreground size-10" />
+        )}
+      </div>
+      <div>
+        <label className="mb-1 block text-sm font-medium" htmlFor={urlId}>
+          {t("Web app link")}
+        </label>
+        <textarea
+          id={urlId}
+          aria-label={t("Web app link")}
+          readOnly
+          rows={2}
+          dir="ltr"
+          className="w-full resize-none rounded border p-2 text-left font-mono text-xs break-all"
+          value={url}
+        />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!url}
+          onClick={() => window.open(url, "_blank", "noopener,noreferrer")}
+        >
+          <ExternalLink />
+          {t("Open web app")}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!portal.qr}
+          onClick={async () => {
+            try {
+              await copyQrImage(portal.qr!);
+              notify.success(t("QR code copied."));
+            } catch {
+              notify.error(t("Could not copy the QR code."));
+            }
+          }}
+        >
+          <Copy />
+          {t("Copy QR code")}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!url}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+              notify.success(t("URL copied."));
+            } catch {
+              notify.error(t("Could not copy the URL."));
+            }
+          }}
+        >
+          <Copy />
+          {t("Copy URL")}
+        </Button>
+      </div>
+    </article>
+  );
 }
 
 function WebFormLinkCard({ link }: { link: WebFormLinkEntry }) {
@@ -160,6 +255,7 @@ export function CollectAccessSection({
   const [autosend, setAutosend] = useState("off");
   const [newCredentials, setNewCredentials] = useState<NewCollectorCredential[]>([]);
   const [newWebLinks, setNewWebLinks] = useState<WebFormLinkEntry[]>([]);
+  const [newPortal, setNewPortal] = useState<WebFormPortalLink | null>(null);
   const [webFormError, setWebFormError] = useState<string | null>(null);
   const [qrLink, setQrLink] = useState<WebFormLinkEntry | null>(null);
   const [added, setAdded] = useState<GrantSummary[]>([]);
@@ -182,6 +278,10 @@ export function CollectAccessSection({
     ["web-form-links", employee.id],
     `/employees/${employee.id}/web-form-links/`,
   );
+  const portal = useApiQuery<WebFormPortalLink>(
+    ["web-form-portal", employee.id],
+    `/employees/${employee.id}/web-form-portal/`,
+  );
 
   const revoke = useMutation({
     mutationFn: (grantId: number) =>
@@ -192,11 +292,13 @@ export function CollectAccessSection({
       notify.success(t("Collection access revoked."));
       setNewCredentials([]);
       setNewWebLinks([]);
+      setNewPortal(null);
       setWebFormError(null);
       setAdded([]);
       setUnchanged([]);
       client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
       client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
+      client.invalidateQueries({ queryKey: ["web-form-portal", employee.id] });
     },
     onError: (error) =>
       notify.error(t("Could not complete the action."), {
@@ -215,6 +317,7 @@ export function CollectAccessSection({
     onSuccess: (entries) => {
       notify.success(t("Web form link created."));
       client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
+      client.invalidateQueries({ queryKey: ["web-form-portal", employee.id] });
       if (entries[0]?.url) setQrLink(entries[0]);
     },
     onError: (requestError) =>
@@ -268,7 +371,8 @@ export function CollectAccessSection({
     }
     return active;
   }, [webLinks.data]);
-  const error = grants.error ?? revoke.error ?? webLinks.error ?? createLink.error;
+  const error =
+    grants.error ?? revoke.error ?? webLinks.error ?? portal.error ?? createLink.error;
 
   const applyAccess = useMutation({
     mutationFn: async () => {
@@ -314,9 +418,27 @@ export function CollectAccessSection({
           webLinkError = errorMessage(requestError);
         }
       }
-      return { scopeUpdated, provisionResult, webLinkEntries, webLinkError };
+      let portalLink: WebFormPortalLink | null = null;
+      if (provisionResult) {
+        try {
+          portalLink = (
+            await api.get<WebFormPortalLink>(
+              `/employees/${employee.id}/web-form-portal/`,
+            )
+          ).data;
+        } catch {
+          portalLink = null;
+        }
+      }
+      return { scopeUpdated, provisionResult, webLinkEntries, webLinkError, portalLink };
     },
-    onSuccess: ({ scopeUpdated, provisionResult, webLinkEntries, webLinkError }) => {
+    onSuccess: ({
+      scopeUpdated,
+      provisionResult,
+      webLinkEntries,
+      webLinkError,
+      portalLink,
+    }) => {
       notify.success(t("Access changes applied."));
       if (scopeUpdated) {
         client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
@@ -328,7 +450,9 @@ export function CollectAccessSection({
         setUnchanged(provisionResult.unchanged);
         client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
         client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
+        client.invalidateQueries({ queryKey: ["web-form-portal", employee.id] });
         setNewWebLinks(webLinkEntries);
+        setNewPortal(portalLink);
         setWebFormError(webLinkError);
         if (webLinkError) {
           notify.error(t("ODK access was issued, but the web form link could not be created."), {
@@ -337,6 +461,7 @@ export function CollectAccessSection({
         }
       } else {
         setNewWebLinks([]);
+        setNewPortal(null);
         setWebFormError(null);
       }
       setSelected([]);
@@ -631,6 +756,33 @@ export function CollectAccessSection({
           ) : null}
         </section>
 
+        <section className="space-y-3 rounded-xl border p-4">
+          <div>
+            <h3 className="text-sm font-semibold">{t("Employee web app")}</h3>
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "One link and QR code list every checklist assigned to this employee, with offline support and multi-form submission.",
+              )}
+            </p>
+          </div>
+          {portal.isPending ? (
+            <AppLoader label={t("Loading…")} className="py-4" />
+          ) : portal.error ? (
+            <AppErrorState
+              message={errorMessage(portal.error)}
+              onRetry={() => portal.refetch()}
+            />
+          ) : portal.data?.url ? (
+            <WebFormPortalCard portal={portal.data} />
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              {t(
+                "Grant checklist access first to create the employee web app link.",
+              )}
+            </p>
+          )}
+        </section>
+
         {added.length > 0 ? (
           <p role="status" className="text-sm">
             {t("Added to the existing credential:")}{" "}
@@ -647,12 +799,14 @@ export function CollectAccessSection({
           open={
             newCredentials.length > 0 ||
             newWebLinks.length > 0 ||
+            Boolean(newPortal?.url) ||
             Boolean(webFormError)
           }
           onOpenChange={(open) => {
             if (!open) {
               setNewCredentials([]);
               setNewWebLinks([]);
+              setNewPortal(null);
               setWebFormError(null);
             }
           }}
@@ -769,6 +923,19 @@ export function CollectAccessSection({
                   </article>
                 ))}
               </div>
+              {newPortal?.url ? (
+                <section className="space-y-3">
+                  <div>
+                    <h3 className="font-semibold">{t("Employee web app")}</h3>
+                    <p className="text-muted-foreground text-sm">
+                      {t(
+                        "One link and QR code list every checklist assigned to this employee, with offline support and multi-form submission.",
+                      )}
+                    </p>
+                  </div>
+                  <WebFormPortalCard portal={newPortal} compact />
+                </section>
+              ) : null}
               {newWebLinks.length > 0 ? (
                 <section className="space-y-3">
                   <div>
@@ -793,6 +960,7 @@ export function CollectAccessSection({
                 onClick={() => {
                   setNewCredentials([]);
                   setNewWebLinks([]);
+                  setNewPortal(null);
                   setWebFormError(null);
                 }}
               >

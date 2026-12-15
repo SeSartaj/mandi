@@ -19,6 +19,7 @@ from apps.integrations.models import (
     EntityBinding,
     FormDeployment,
     WebFormLink,
+    WebFormPortal,
 )
 from apps.integrations.odk import CollectionError, OdkProvider
 from apps.integrations.odk import request as odk_request
@@ -855,6 +856,207 @@ class WebFormLinkTests(TestCase):
         link.refresh_from_db()
         self.assertTrue(self.grant.active)
         self.assertTrue(link.active)
+
+
+@override_settings(
+    COLLECTION_PROVIDER="odk",
+    ODK_PROJECT_ID="1",
+    ODK_PUBLIC_URL="https://inspection.test/",
+)
+class WebFormPortalTests(TestCase):
+    def setUp(self):
+        self.admin = get_user_model().objects.create_superuser(
+            username="portal-admin", password="TestPassword-2026!"
+        )
+        self.collector = get_user_model().objects.create_user(
+            username="portal-collector", display_name="Portal Collector"
+        )
+        self.checklist = Checklist.objects.create(
+            code="portalcheck",
+            name="Second checklist",
+            xlsform=SimpleUploadedFile("portal.xlsx", workbook()),
+        )
+        self.checklist2 = Checklist.objects.create(
+            code="portalcheck2",
+            name="First checklist",
+            xlsform=SimpleUploadedFile("portal2.xlsx", workbook()),
+        )
+        self.addCleanup(self.checklist.xlsform.delete, save=False)
+        self.addCleanup(self.checklist2.xlsform.delete, save=False)
+        self.deployment = FormDeployment.objects.create(
+            checklist=self.checklist,
+            provider="odk",
+            project_id="1",
+            form_id="portal_one",
+            status="deployed",
+        )
+        self.deployment2 = FormDeployment.objects.create(
+            checklist=self.checklist2,
+            provider="odk",
+            project_id="1",
+            form_id="portal_two",
+            status="deployed",
+        )
+        self.grant = CollectorGrant.objects.create(
+            user=self.collector, deployment=self.deployment, remote_id="201"
+        )
+        self.grant2 = CollectorGrant.objects.create(
+            user=self.collector, deployment=self.deployment2, remote_id="202"
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+        self.admin_url = f"/api/v1/employees/{self.collector.pk}/web-form-portal/"
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_portal_creates_one_link_and_lists_all_assigned_forms(self, provider):
+        adapter = provider.return_value
+        adapter.web_form_info.side_effect = lambda deployment: {
+            "enketoId": "enketo_" + deployment.form_id
+        }
+        adapter.create_public_link.side_effect = [
+            {"id": "55", "token": "tok1"},
+            {"id": "56", "token": "tok2"},
+        ]
+        adapter.get_public_link.side_effect = lambda deployment, remote_id: {
+            "id": remote_id,
+            "token": "tok1" if remote_id == "55" else "tok2",
+            "properties": {},
+        }
+
+        response = self.client.get(self.admin_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertEqual(response.data["checklist_count"], 2)
+        self.assertTrue(response.data["url"].startswith("https://inspection.test/f/collect/"))
+        self.assertTrue(response.data["qr"].startswith("data:image/png;base64,"))
+        portal = WebFormPortal.objects.get()
+        self.assertEqual(portal.user, self.collector)
+        self.assertIn(portal.token, response.data["url"])
+        self.assertEqual(adapter.create_public_link.call_count, 0)
+        self.assertFalse(WebFormLink.objects.exists())
+
+        public_client = APIClient()
+        listing = public_client.get(f"/api/v1/web-form-portal/{portal.token}/")
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing["Cache-Control"], "no-store")
+        self.assertEqual(listing.data["employee"], "Portal Collector")
+        forms = listing.data["forms"]
+        self.assertEqual(
+            [form["checklist_name"] for form in forms],
+            ["First checklist", "Second checklist"],
+        )
+        for form in forms:
+            self.assertTrue(
+                form["url"].startswith("https://inspection.test/f/enketo_portal_")
+            )
+            self.assertIn("/offline?st=tok", form["url"])
+            self.assertIsNone(form["error"])
+            self.assertTrue(form["enketo_id"])
+            self.assertTrue(form["token"])
+            self.assertEqual(form["project_id"], 1)
+        self.assertEqual(adapter.create_public_link.call_count, 2)
+        self.assertEqual(WebFormLink.objects.filter(active=True).count(), 2)
+
+        again = self.client.get(self.admin_url)
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.data["url"], response.data["url"])
+        self.assertEqual(WebFormPortal.objects.count(), 1)
+        self.assertEqual(adapter.create_public_link.call_count, 2)
+        repeat = public_client.get(f"/api/v1/web-form-portal/{portal.token}/")
+        self.assertEqual(repeat.status_code, 200)
+        self.assertEqual(adapter.create_public_link.call_count, 2)
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_portal_reports_one_form_error_and_keeps_other_forms(self, provider):
+        adapter = provider.return_value
+
+        def form_info(deployment):
+            if deployment.form_id == "portal_one":
+                return {"enketoId": None}
+            return {"enketoId": "enketo_portal_two"}
+
+        adapter.web_form_info.side_effect = form_info
+        adapter.create_public_link.return_value = {"id": "56", "token": "tok2"}
+        adapter.get_public_link.return_value = {
+            "id": "56",
+            "token": "tok2",
+            "properties": {},
+        }
+
+        response = self.client.get(self.admin_url)
+        self.assertEqual(response.status_code, 200)
+        portal = WebFormPortal.objects.get()
+        listing = APIClient().get(f"/api/v1/web-form-portal/{portal.token}/")
+        self.assertEqual(listing.status_code, 200)
+        forms = {form["checklist_name"]: form for form in listing.data["forms"]}
+        failed = forms["Second checklist"]
+        working = forms["First checklist"]
+        self.assertIsNone(failed["url"])
+        self.assertIn("preparing this checklist", failed["error"])
+        self.assertIsNotNone(working["url"])
+        self.assertIsNone(working["error"])
+
+    def test_portal_admin_endpoint_requires_grants_and_permission(self):
+        empty_user = get_user_model().objects.create_user(username="portal-empty")
+        response = self.client.get(
+            f"/api/v1/employees/{empty_user.pk}/web-form-portal/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data["url"])
+        self.assertIsNone(response.data["qr"])
+        self.assertEqual(response.data["checklist_count"], 0)
+        self.assertFalse(WebFormPortal.objects.exists())
+
+        other_client = APIClient()
+        other_client.force_authenticate(self.collector)
+        self.assertEqual(other_client.get(self.admin_url).status_code, 403)
+
+    def test_portal_public_endpoint_returns_404_for_inactive_or_unknown_token(self):
+        portal = WebFormPortal.objects.create(user=self.collector, token="portaltok")
+        public_client = APIClient()
+        self.assertEqual(
+            public_client.get("/api/v1/web-form-portal/unknown/").status_code, 404
+        )
+        portal.active = False
+        portal.save(update_fields=["active"])
+        self.assertEqual(
+            public_client.get("/api/v1/web-form-portal/portaltok/").status_code, 404
+        )
+        portal.active = True
+        portal.save(update_fields=["active"])
+        self.collector.is_active = False
+        self.collector.save(update_fields=["is_active"])
+        self.assertEqual(
+            public_client.get("/api/v1/web-form-portal/portaltok/").status_code, 404
+        )
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_portal_reuses_existing_link_for_a_form(self, provider):
+        WebFormLink.objects.create(
+            user=self.collector,
+            deployment=self.deployment,
+            remote_id="55",
+            display_name="Portal Collector",
+            token="existing",
+            enketo_id="enketo_portal_one",
+        )
+        adapter = provider.return_value
+        adapter.web_form_info.return_value = {"enketoId": "enketo_portal_two"}
+        adapter.create_public_link.return_value = {"id": "56", "token": "tok2"}
+        adapter.get_public_link.side_effect = lambda deployment, remote_id: {
+            "id": remote_id,
+            "token": "existing" if remote_id == "55" else "tok2",
+            "properties": {},
+        }
+
+        response = self.client.get(self.admin_url)
+        self.assertEqual(response.status_code, 200)
+        portal = WebFormPortal.objects.get()
+        listing = APIClient().get(f"/api/v1/web-form-portal/{portal.token}/")
+        forms = {form["checklist_name"]: form for form in listing.data["forms"]}
+        self.assertIn("st=existing", forms["Second checklist"]["url"])
+        self.assertIn("st=tok2", forms["First checklist"]["url"])
+        self.assertEqual(adapter.create_public_link.call_count, 1)
 
 
 class WebFormManifestTests(TestCase):

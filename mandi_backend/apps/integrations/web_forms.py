@@ -1,6 +1,7 @@
 """Per-employee Public Access Links (web forms) for deployed ODK forms."""
 
 import io
+import secrets
 from base64 import b64encode
 from urllib.parse import quote
 
@@ -8,7 +9,7 @@ import segno
 from django.conf import settings
 from django.db import transaction
 
-from .models import WebFormLink
+from .models import CollectorGrant, WebFormLink, WebFormPortal
 from .providers import CollectionError, provider
 
 
@@ -135,3 +136,91 @@ def revoke_links_for_grant(grant, adapter=None):
         link.active = False
         link.save(update_fields=["active", "updated_at"])
     return len(links)
+
+
+def portal_url(portal):
+    base = (getattr(settings, "ODK_PUBLIC_URL", "") or "").rstrip("/")
+    if not base or not portal or not portal.token:
+        return None
+    return f"{base}/f/collect/{quote(portal.token, safe='')}"
+
+
+@transaction.atomic
+def ensure_portal(user):
+    """Create or reuse the employee's single web collection portal link."""
+    from apps.accounts.models import User
+
+    User.objects.select_for_update().only("pk").get(pk=user.pk)
+    existing = WebFormPortal.objects.filter(user=user, active=True).first()
+    if existing is not None:
+        return existing
+    return WebFormPortal.objects.create(
+        user=user, token=secrets.token_urlsafe(32), active=True
+    )
+
+
+def portal_link_entry(portal=None):
+    url = portal_url(portal) if portal and portal.active else None
+    return {
+        "url": url,
+        "qr": build_link_qr(url) if url else None,
+    }
+
+
+def _project_value(project_id):
+    try:
+        return int(project_id)
+    except (TypeError, ValueError):
+        return project_id
+
+
+def portal_forms(user):
+    """All active checklists assigned to an employee, with web-form URLs."""
+    grants = (
+        CollectorGrant.objects.filter(user=user, active=True)
+        .select_related("deployment__checklist")
+        .order_by("deployment__project_id", "deployment__checklist__name")
+    )
+    seen = set()
+    entries = []
+    for grant in grants:
+        deployment = grant.deployment
+        if deployment.pk in seen:
+            continue
+        seen.add(deployment.pk)
+        link = WebFormLink.objects.filter(
+            user=user, deployment=deployment, active=True
+        ).first()
+        error = None
+        if link is None:
+            try:
+                link = ensure_link(user, deployment)
+            except CollectionError as exc:
+                error = str(exc)
+        entry = {
+            "checklist_id": deployment.checklist_id,
+            "checklist_name": deployment.checklist.name,
+            "project_id": _project_value(deployment.project_id),
+            "form_id": deployment.form_id,
+            "enketo_id": "",
+            "token": "",
+            "url": None,
+            "error": None,
+        }
+        if link is not None and link.active:
+            entry["enketo_id"] = link.enketo_id
+            entry["token"] = link.token
+            entry["url"] = public_link_url(link)
+            if not entry["url"]:
+                entry["error"] = "This form is not ready for web collection yet."
+        else:
+            entry["error"] = error or "This form is not ready for web collection yet."
+        entries.append(entry)
+    return entries
+
+
+def portal_data(user):
+    return {
+        "employee": user.display_name or user.username or f"Employee {user.pk}",
+        "forms": portal_forms(user),
+    }

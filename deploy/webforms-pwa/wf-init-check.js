@@ -160,11 +160,50 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
         .catch(function () {});
     }
 
+    function addPortalBackLink() {
+      if (location.pathname.indexOf('/f/') !== 0) return;
+      if (location.pathname.indexOf('/f/collect/') === 0) return;
+      var portalUrl = '';
+      try {
+        portalUrl = sessionStorage.getItem('mandi-portal-url') || '';
+      } catch (error) {
+        portalUrl = '';
+      }
+      if (portalUrl.indexOf('/f/collect/') !== 0) return;
+      if (document.getElementById('mandi-portal-back')) return;
+      var locale = 'en';
+      try {
+        var saved = localStorage.getItem('odk-web-forms-locale');
+        var language = (saved || navigator.language || 'en').toLowerCase();
+        if (language.indexOf('fa') === 0 || language.indexOf('prs') === 0 || language.indexOf('dar') === 0) {
+          locale = 'fa';
+        } else if (language.indexOf('ps') === 0 || language.indexOf('pu') === 0) {
+          locale = 'ps';
+        }
+      } catch (error) {
+        // Use English fallback.
+      }
+      var label =
+        locale === 'fa'
+          ? '\u0647\u0645\u0647 \u0641\u0648\u0631\u0645\u200c\u0647\u0627'
+          : locale === 'ps'
+            ? '\u067c\u0648\u0644\u06d0 \u0641\u0648\u0631\u0645\u06d0'
+            : 'All forms';
+      var link = document.createElement('a');
+      link.id = 'mandi-portal-back';
+      link.href = portalUrl;
+      link.textContent = '\u2630 ' + label;
+      link.style.cssText =
+        'position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:99998;background:rgba(15,91,76,.94);color:#fff;padding:9px 13px;border-radius:999px;font:600 13px/1.4 system-ui,sans-serif;text-decoration:none;box-shadow:0 3px 12px rgba(0,0,0,.22);';
+      document.body.appendChild(link);
+    }
+
     window.addEventListener('online', function () {
       postToWorker({ type: 'FLUSH_QUEUE' });
       refreshQueueBanner();
     });
     window.addEventListener('offline', refreshQueueBanner);
+    addPortalBackLink();
     try {
       navigator.serviceWorker.addEventListener('message', function (event) {
         if (event.data && event.data.type === 'QUEUE_UPDATED') refreshQueueBanner();
@@ -197,7 +236,8 @@ window.addEventListener('unhandledrejection', __handle, { once: true });
                 if (
                   path.indexOf('/assets/') === 0 ||
                   path.indexOf('/v1/') === 0 ||
-                  path.indexOf('/f/icon-') === 0 ||
+                  path.indexOf('/api/v1/web-form-portal/') === 0 ||
+                  path.indexOf('/f/') === 0 ||
                   path === '/wf-init-check.js' ||
                   path === '/client-config.json' ||
                   path === '/site.webmanifest' ||

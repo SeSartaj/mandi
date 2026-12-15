@@ -257,6 +257,26 @@ class WebFormLink(models.Model):
         ]
 
 
+class WebFormPortal(models.Model):
+    """One public web collection link listing all forms assigned to an employee."""
+
+    user = models.ForeignKey(
+        "accounts.User", on_delete=models.CASCADE, related_name="web_form_portals"
+    )
+    token = models.CharField(max_length=128, unique=True)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=models.Q(active=True),
+                name="collection_active_web_form_portal_unique",
+            )
+        ]
+
+
 class SubmissionCorrection(models.Model):
     """A reviewed update of submission answers, pushed to the provider."""
 

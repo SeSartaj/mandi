@@ -135,6 +135,11 @@ export type WebFormLinkEntry = {
   url: string | null;
   qr: string | null;
 };
+export type WebFormPortalLink = {
+  url: string | null;
+  qr: string | null;
+  checklist_count: number;
+};
 export type CollectionProject = {
   id: number;
   name: string;

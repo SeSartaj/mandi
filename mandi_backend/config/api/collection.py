@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from apps.accounts.services import require, scope_checklists
 from apps.integrations import collection, odk, web_forms
-from apps.integrations.models import CollectionSubmission, CollectorGrant, WebFormLink
+from apps.integrations.models import CollectionSubmission, CollectorGrant, WebFormLink, WebFormPortal
 from apps.integrations.providers import CollectionError, provider
 from apps.integrations.submissions import (
     INSPECTION_FINDINGS_GATE,
@@ -477,6 +477,53 @@ class EmployeeWebFormLinks(APIView):
         response = Response(self._entries(pk, grants))
         response["Cache-Control"] = "no-store"
         return response
+
+
+class EmployeeWebFormPortal(APIView):
+    def get(self, request, pk):
+        from apps.accounts.services import employee_within_scope
+        from django.contrib.auth import get_user_model
+
+        require(request.user, "accounts.change_user")
+        user = get_object_or_404(get_user_model(), pk=pk)
+        if not request.user.is_superuser and not employee_within_scope(
+            request.user, user
+        ):
+            raise ValidationError(
+                "You can only manage collection access for employees within your own access."
+            )
+        grants = scope_checklists(
+            request.user,
+            CollectorGrant.objects.filter(user_id=pk, active=True),
+            "deployment__checklist_id",
+        )
+        count = grants.count()
+        if not count or not user.is_active:
+            response = Response({"url": None, "qr": None, "checklist_count": count})
+        else:
+            portal = web_forms.ensure_portal(user)
+            response = Response(
+                {**web_forms.portal_link_entry(portal), "checklist_count": count}
+            )
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class WebFormPortalDetail(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, token):
+        portal = get_object_or_404(
+            WebFormPortal.objects.select_related("user").filter(
+                active=True, user__is_active=True
+            ),
+            token=token,
+        )
+        response = Response(web_forms.portal_data(portal.user))
+        response["Cache-Control"] = "no-store"
+        return response
+
 
 class WebFormManifest(APIView):
     """Installable PWA manifest for the currently open web form link."""

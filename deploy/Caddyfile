@@ -39,6 +39,12 @@
 		rewrite * /api/v1/web-form-manifest/
 		import /etc/caddy/routes/mandi.caddy
 	}
+	handle /f/collect/* {
+		header Cache-Control "no-cache"
+		root * /etc/caddy/webforms-pwa
+		rewrite * /portal.html
+		file_server
+	}
 	@mandi_webform_pages path /f /f/* /-/ /-/* /enketo-passthrough/* /client-config.json /client-config.js /blank.html
 	handle @mandi_webform_pages {
 		reverse_proxy central-web:80 {

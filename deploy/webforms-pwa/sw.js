@@ -1,6 +1,6 @@
 const CACHE_NAME = 'mandi-webforms-v2';
 const CACHE_PREFIX = 'mandi-webforms-';
-const MAX_CACHE_ENTRIES = 180;
+const MAX_CACHE_ENTRIES = 420;
 const QUEUE_DB = 'mandi-webforms-queue';
 const QUEUE_STORE = 'submissions';
 const SYNC_TAG = 'mandi-submit-queue';
@@ -23,6 +23,7 @@ function isCacheableUrl(url) {
     url.pathname.startsWith('/assets/') ||
     url.pathname.startsWith('/v1/') ||
     url.pathname.startsWith('/f/') ||
+    url.pathname.startsWith('/api/v1/web-form-portal/') ||
     UNVERSIONED_PATHS.has(url.pathname)
   );
 }
