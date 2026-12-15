@@ -83,6 +83,7 @@ exit 0
         self.assertIn("reverse_proxy central-web:80", caddyfile)
         self.assertIn("header_up Host {$ODK_DOMAIN}", caddyfile)
         self.assertIn("path_regexp ^/assets/(forms/", caddyfile)
+        self.assertIn("web-form-renderer-", caddyfile)
         self.assertIn("import /etc/caddy/routes/internal.caddy", caddyfile)
         entrypoint = (ROOT / "deploy" / "proxy-entrypoint.sh").read_text()
         self.assertIn("https://${MANDI_DOMAIN:-mandi.localhost}:443", entrypoint)

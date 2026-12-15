@@ -10,7 +10,7 @@
 			header_up Host {$ODK_DOMAIN}
 		}
 	}
-	@mandi_webform_assets path_regexp ^/assets/(forms/|forms-.*\.css|ActionsInfoDialog-|CanvasBlock-|MapBlock-|WebGLVector-|_commonjsHelpers-|browserTracingIntegration-|enketo-iframe-|location-|papaparse\.min-|purify\.es-|strings_|tree-sitter-|vue-konva-|roboto-|images/)
+	@mandi_webform_assets path_regexp ^/assets/(forms/|forms-.*\.css|ActionsInfoDialog-|CanvasBlock-|MapBlock-|WebGLVector-|_commonjsHelpers-|browserTracingIntegration-|enketo-iframe-|location-|papaparse\.min-|purify\.es-|strings_|tree-sitter-|vue-konva-|web-form-renderer-|roboto-|images/)
 	handle @mandi_webform_assets {
 		reverse_proxy central-web:80 {
 			header_up Host {$ODK_DOMAIN}
