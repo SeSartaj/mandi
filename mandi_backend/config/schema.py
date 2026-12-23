@@ -320,6 +320,13 @@ def openapi_document():
         ref("ChecklistSerializer"),
     )
     route(
+        "/checklists/{pk}/undo-deployment/",
+        "post",
+        "Discard a failed draft or restore the previously published checklist version",
+        ref("ChecklistSerializer"),
+        body={"type": "object", "properties": {"force": {"type": "boolean"}}},
+    )
+    route(
         "/collection-submissions/{pk}/",
         "get",
         "One collection submission with scores, typed answers and attachments",
@@ -364,11 +371,11 @@ def openapi_document():
     route(
         "/employees/{pk}/collection-access/",
         "delete",
-        "Revoke remote collector credential before disabling local access",
+        "Remove a checklist assignment or revoke an entire collector credential",
         body={
             "type": "object",
-            "required": ["grant_id"],
-            "properties": {"grant_id": {"type": "integer"}},
+            "oneOf": [{"required": ["grant_id"]}, {"required": ["credential_id"]}],
+            "properties": {"grant_id": {"type": "integer"}, "credential_id": {"type": "integer"}},
         },
         code=204,
     )

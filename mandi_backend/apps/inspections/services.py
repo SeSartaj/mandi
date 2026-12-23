@@ -117,6 +117,12 @@ def delete_test_checklist(actor, pk):
         .select_related("deployment")
         .order_by("pk")
     )
+    # Keep persistent identities before any test form and its assignments
+    # are removed from the collection service.
+    from apps.integrations.collection import _credential_for_grant
+    for grant in grants:
+        if grant.active:
+            _credential_for_grant(grant)
     adapters = {}
     for deployment in deployments:
         if deployment.status == "not_deployed" and not deployment.deployed_at:
@@ -133,32 +139,6 @@ def delete_test_checklist(actor, pk):
             delete_form(deployment)
         except CollectionError as exc:
             raise ValidationError({"collection": str(exc)}) from exc
-
-    # Keep an app-user credential if it still has access to another checklist.
-    deleted_accounts = set()
-    for grant in grants:
-        key = (grant.deployment.provider, grant.deployment.project_id, grant.remote_id)
-        if not grant.active or key in deleted_accounts:
-            continue
-        still_used = CollectorGrant.objects.filter(
-            active=True,
-            remote_id=grant.remote_id,
-            deployment__provider=grant.deployment.provider,
-            deployment__project_id=grant.deployment.project_id,
-        ).exclude(deployment_id__in=deployment_ids).exists()
-        if not still_used:
-            delete_collector = getattr(
-                adapters[grant.deployment.provider], "delete_collector", None
-            )
-            if not callable(delete_collector):
-                raise ValidationError(
-                    {"collection": "The collection provider cannot revoke this collector."}
-                )
-            try:
-                delete_collector(grant.deployment.project_id, grant.remote_id)
-            except CollectionError as exc:
-                raise ValidationError({"collection": str(exc)}) from exc
-            deleted_accounts.add(key)
 
     submissions = CollectionSubmission.objects.filter(deployment_id__in=deployment_ids)
     # Tasks remain useful records; remove only their link to deleted test evidence.
@@ -200,3 +180,10 @@ def deploy_checklist(actor, pk, project_id=None, force=False):
     from apps.integrations.collection import deploy
 
     return deploy(actor, pk, project_id, force=force)
+
+
+def undo_checklist_deployment(actor, pk, force=False):
+    """Restore the prior published checklist version or discard its failed draft."""
+    from apps.integrations.collection import undo_deployment
+
+    return undo_deployment(actor, pk, force=force)

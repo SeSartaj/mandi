@@ -96,8 +96,8 @@ class AccountAdmin(UserAdmin):
     search_fields = ("username", "display_name", "position", "email")
 
 
-# Keep the admin path consistent with the account API: remote credentials must
-# be revoked explicitly before narrowing local access.
+# Local admin changes cannot synchronize remote ODK permissions. Direct access
+# changes must go through Mandi's employee service while a credential is active.
 from django.contrib.auth.forms import UserChangeForm
 from django.core.exceptions import ValidationError
 
@@ -116,11 +116,11 @@ class ManagedUserChangeForm(UserChangeForm):
             "allowed_establishment_types",
         }
         if self.instance.pk and access_fields.intersection(self.changed_data):
-            from apps.integrations.models import CollectorGrant
+            from apps.integrations.models import CollectorCredential, CollectorGrant
 
-            if CollectorGrant.objects.filter(user=self.instance, active=True).exists():
+            if CollectorCredential.objects.filter(user=self.instance, active=True).exists() or CollectorGrant.objects.filter(user=self.instance, active=True).exists():
                 raise ValidationError(
-                    "Revoke this employee's ODK Collect access in Mandi before changing their access."
+                    "Use the Mandi employee access page to synchronize changes with ODK Collect."
                 )
         return values
 

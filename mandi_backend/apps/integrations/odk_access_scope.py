@@ -89,7 +89,7 @@ def configure_project_access(project_id, dataset, slot_count=1, *, ensure_existi
     """
     from django.db import transaction, connection
     from .entities import download_entities, ensure_dataset, sync_entities
-    from .models import CollectorGrant, EntityBinding
+    from .models import CollectorCredential, CollectorGrant, EntityBinding, WebFormLink
     from .providers import CollectionError
     if slot_count < 1:
         raise ValueError("At least one scope slot is required.")
@@ -108,30 +108,57 @@ def configure_project_access(project_id, dataset, slot_count=1, *, ensure_existi
         remote_users = _request("GET", f"{base}/app-users").json()
         grants = CollectorGrant.objects.filter(active=True, deployment__project_id=str(project_id), deployment__provider="odk").select_related("user")
         by_remote = {}
+        granted_links = set()
         for grant in grants:
+            granted_links.add((grant.user_id, grant.deployment_id))
             key = str(grant.remote_id)
             if key in by_remote and by_remote[key].pk != grant.user_id:
                 raise CollectionError("A Central credential is assigned to multiple Mandi users.")
             by_remote[key] = grant.user
+        credentials = CollectorCredential.objects.filter(
+            active=True, provider="odk", project_id=str(project_id)
+        ).select_related("user")
+        for credential in credentials:
+            key = str(credential.remote_id)
+            if key in by_remote and by_remote[key].pk != credential.user_id:
+                raise CollectionError("A Central credential is assigned to multiple Mandi users.")
+            by_remote[key] = credential.user
         active = [u for u in remote_users if u.get("token") and not u.get("deletedAt")]
         if any(str(u["id"]) not in by_remote for u in active):
             raise CollectionError("Central contains active app users not managed by Mandi; reconcile them before enabling filtering.")
-        if any(permitted_scope_keys(by_remote[str(u["id"])]) is not None for u in active):
-            raise CollectionError("Revoke restricted users' old collection credentials before enabling filtering.")
+        actor_scopes = {
+            f"{base}/app-users/{u['id']}": permitted_scope_keys(by_remote[str(u["id"])])
+            for u in active
+        }
         # Central does not currently apply actor properties to Web Data
         # Collectors, so those accounts would receive an empty list.
         if _request("GET", f"{base}/assignments/formfill").json():
             raise CollectionError("Project Data Collector web users must be reconciled before enabling Entity filtering.")
-        # Property filters also affect Public Links. Mandi does not manage their
-        # actor properties, so do not silently change access for such links.
+        # Property filters also affect Public Links. Apply the same scope to
+        # every managed link before enabling the project-wide filter.
         from urllib.parse import quote
+        managed_links = {
+            (link.deployment.form_id, link.remote_id): link.user
+            for link in WebFormLink.objects.filter(
+                active=True, user__is_active=True, deployment__project_id=str(project_id),
+                deployment__provider="odk",
+            ).select_related("user", "deployment")
+            if (link.user_id, link.deployment_id) in granted_links
+        }
         for form in _request("GET", f"{base}/forms").json():
             form_id = form.get("xmlFormId")
             if not form_id:
                 continue
-            links = _request("GET", f"{base}/forms/{quote(form_id, safe='')}/public-links").json()
-            if any(link.get("token") and not link.get("deletedAt") for link in links):
-                raise CollectionError("Active public links must be reconciled before enabling Entity filtering.")
+            links_path = f"{base}/forms/{quote(form_id, safe='')}/public-links"
+            links = _request("GET", links_path).json()
+            for link in links:
+                if not link.get("token") or link.get("deletedAt"):
+                    continue
+                user = managed_links.get((form_id, str(link["id"])))
+                if user is None:
+                    raise CollectionError("Unmanaged public links must be reconciled before enabling Entity filtering.")
+                actor_scopes[f"{links_path}/{link['id']}"] = permitted_scope_keys(user)
+        slot_count = max([slot_count] + [len(keys or []) for keys in actor_scopes.values()])
         # Do not create duplicate entities while unknown legacy records exist.
         remote_ids = set(download_entities(project_id, dataset))
         bound_ids = {str(value) for value in EntityBinding.objects.filter(project_id=str(project_id)).values_list("entity_uuid", flat=True)}
@@ -145,8 +172,10 @@ def configure_project_access(project_id, dataset, slot_count=1, *, ensure_existi
         if existing_props.intersection(names):
             raise CollectionError("Reserved Mandi actor property names already exist; inspect the project before setup.")
         _ensure_actor_properties(project_id, names)
-        for remote in active:
-            _request("PATCH", f"{base}/app-users/{remote['id']}", json={"properties": {GLOBAL_ACTOR_PROPERTY: GLOBAL_SCOPE_VALUE}})
+        for actor_path, keys in actor_scopes.items():
+            properties = _scope_properties(slot_count, keys)
+            result = _request("PATCH", actor_path, json={"properties": properties}).json()
+            _verify_saved_scope(result, properties)
         policy = {"type": "property", "rules": _rules(slot_count)}
         _request("PATCH", _base(project_id, dataset), json={"accessFilter": policy})
         _slot_count(_request("GET", _base(project_id, dataset)).json())
@@ -176,6 +205,13 @@ def _scope_properties(count, keys):
         for n in range(1, count + 1)
     })
     return properties
+
+
+def _verify_saved_scope(result, properties):
+    from .providers import CollectionError
+    saved = result.get("properties") or {}
+    if any(saved.get(k) != v for k, v in properties.items() if v is not None) or any(saved.get(k) for k, v in properties.items() if v is None):
+        raise CollectionError("Central did not save the requested collector scope.")
 
 
 def public_link_scope_properties(project_id, dataset, user):
@@ -209,21 +245,25 @@ def public_link_scope_properties(project_id, dataset, user):
 
 def assign_collector_scope(project_id, dataset, remote_id, user):
     """Apply user scope before assigning any forms to a Central app user."""
+    set_actor_scope(
+        project_id, dataset, f"projects/{int(project_id)}/app-users/{int(remote_id)}",
+        permitted_scope_keys(user),
+    )
+
+
+def set_actor_scope(project_id, dataset, actor_path, keys):
+    """Update all scope properties, explicitly clearing previously assigned slots."""
     from django.db import transaction, connection
     from .providers import CollectionError
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [1296125508, int(project_id)])
-        base = f"projects/{int(project_id)}"
         path = _base(project_id, dataset)
         meta = _request("GET", path).json()
         count = _slot_count(meta)
-        keys = permitted_scope_keys(user)
         needed = max(1, len(keys or []))
         if needed > count:
             count = _ensure_scope_slots(project_id, path, count, needed)
         properties = _scope_properties(count, keys)
-        result = _request("PATCH", f"{base}/app-users/{int(remote_id)}", json={"properties": properties}).json()
-        saved = result.get("properties") or {}
-        if any(saved.get(k) != v for k, v in properties.items() if v is not None) or any(saved.get(k) for k, v in properties.items() if v is None):
-            raise CollectionError("Central did not save the requested collector scope.")
+        result = _request("PATCH", actor_path, json={"properties": properties}).json()
+        _verify_saved_scope(result, properties)

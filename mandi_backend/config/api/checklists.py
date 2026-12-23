@@ -60,6 +60,20 @@ class ChecklistDeploy(APIView):
         return Response(ChecklistSerializer(checklist).data)
 
 
+class ChecklistUndoDeployment(APIView):
+    def post(self, request, pk):
+        from rest_framework import serializers
+
+        class Input(serializers.Serializer):
+            force = serializers.BooleanField(default=False)
+
+        values = validated(Input, request.data)
+        checklist = inspections.undo_checklist_deployment(
+            request.user, pk, values.get("force", False)
+        )
+        return Response(ChecklistSerializer(checklist).data)
+
+
 class ChecklistMetadata(APIView):
     def post(self, request):
         from apps.accounts.services import require

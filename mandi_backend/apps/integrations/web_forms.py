@@ -48,8 +48,12 @@ def link_entry(deployment, link=None):
 
 
 def _saved_properties_match(saved, wanted):
+    from .odk_access_scope import GLOBAL_ACTOR_PROPERTY, SLOT_PREFIX
     saved = saved if isinstance(saved, dict) else {}
-    return all(str(saved.get(key) or "") == str(value) for key, value in wanted.items())
+    managed = set(wanted) | {
+        key for key in saved if key == GLOBAL_ACTOR_PROPERTY or key.startswith(SLOT_PREFIX)
+    }
+    return all(str(saved.get(key) or "") == str(wanted.get(key) or "") for key in managed)
 
 
 @transaction.atomic
@@ -62,7 +66,9 @@ def ensure_link(user, deployment, adapter=None):
     if deployment.provider != "odk":
         raise CollectionError("Web form links are available only for ODK Central.")
     # Serialize concurrent link creation for the same employee.
-    User.objects.select_for_update().only("pk").get(pk=user.pk)
+    user = User.objects.select_for_update().get(pk=user.pk)
+    if not user.is_active or not CollectorGrant.objects.filter(user=user, deployment=deployment, active=True).exists():
+        raise CollectionError("This checklist is no longer assigned to the employee.")
     info = adapter.web_form_info(deployment)
     enketo_id = str(info.get("enketoId") or "").strip()
     if not enketo_id:
@@ -81,7 +87,7 @@ def ensure_link(user, deployment, adapter=None):
     if existing is not None:
         remote = adapter.get_public_link(deployment, existing.remote_id)
         if remote and remote.get("token") and not remote.get("deletedAt"):
-            scope_mismatch = properties and not _saved_properties_match(
+            scope_mismatch = not _saved_properties_match(
                 remote.get("properties") or {}, properties
             )
             if not scope_mismatch:
@@ -119,8 +125,13 @@ def ensure_link(user, deployment, adapter=None):
     )
 
 
+@transaction.atomic
 def revoke_links_for_grant(grant, adapter=None):
-    """Delete the employee's Central web-form links before revoking a grant."""
+    """Delete the employee's Central web-form links before revoking a grant.
+
+    The row lock needs a transaction here as well as in the caller, because
+    this helper is also used from paths that are not already atomic.
+    """
     links = list(
         WebFormLink.objects.select_for_update().filter(
             user_id=grant.user_id,

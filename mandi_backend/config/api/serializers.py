@@ -31,9 +31,12 @@ class EmployeeDetailSerializer(UserSerializer):
         )
 
     def get_has_collection_access(self, obj):
-        from apps.integrations.models import CollectorGrant
+        from apps.integrations.models import CollectorCredential, CollectorGrant
 
-        return CollectorGrant.objects.filter(user=obj, active=True).exists()
+        return (
+            CollectorCredential.objects.filter(user=obj, active=True).exists()
+            or CollectorGrant.objects.filter(user=obj, active=True).exists()
+        )
 
     def get_groups_info(self, obj):
         return [
@@ -330,5 +333,5 @@ class EmployeeUpdate(serializers.Serializer):
     restrict_establishment_type_access = serializers.BooleanField(required=False)
     province_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), required=False)
     establishment_type_ids = serializers.ListField(child=serializers.SlugField(), required=False)
-    # Explicit confirmation: revoke ODK Collect access, then apply the new scope.
+    # Accepted for older clients; normal scope changes no longer revoke access.
     revoke_collection_access = serializers.BooleanField(required=False, default=False)

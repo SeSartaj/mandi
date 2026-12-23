@@ -258,6 +258,7 @@ export function CollectAccessSection({
   const [newPortal, setNewPortal] = useState<WebFormPortalLink | null>(null);
   const [webFormError, setWebFormError] = useState<string | null>(null);
   const [qrLink, setQrLink] = useState<WebFormLinkEntry | null>(null);
+  const [revokingCredential, setRevokingCredential] = useState<CollectorCredential | null>(null);
   const [added, setAdded] = useState<GrantSummary[]>([]);
   const [unchanged, setUnchanged] = useState<GrantSummary[]>([]);
   const [restrictChecklistAccess, setRestrictChecklistAccess] = useState(
@@ -284,12 +285,13 @@ export function CollectAccessSection({
   );
 
   const revoke = useMutation({
-    mutationFn: (grantId: number) =>
+    mutationFn: (target: { grant_id: number } | { credential_id: number }) =>
       api.delete(`/employees/${employee.id}/collection-access/`, {
-        data: { grant_id: grantId },
+        data: target,
       }),
-    onSuccess: () => {
-      notify.success(t("Collection access revoked."));
+    onSuccess: (_response, target) => {
+      notify.success(t("credential_id" in target ? "ODK credential revoked." : "Checklist access removed."));
+      setRevokingCredential(null);
       setNewCredentials([]);
       setNewWebLinks([]);
       setNewPortal(null);
@@ -299,6 +301,8 @@ export function CollectAccessSection({
       client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
       client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
       client.invalidateQueries({ queryKey: ["web-form-portal", employee.id] });
+      client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
+      client.invalidateQueries({ queryKey: ["employees"] });
     },
     onError: (error) =>
       notify.error(t("Could not complete the action."), {
@@ -333,9 +337,8 @@ export function CollectAccessSection({
   const unchangedOutOfScopeCount = employee.restrict_checklist_access
     ? employee.allowed_checklists.filter((id) => !accessibleChecklistIds.has(id)).length
     : 0;
-  const hasActiveGrants = (grants.data ?? []).length > 0;
   const scopeSaveBlocked =
-    scopeChanged && (hasActiveGrants || grants.isPending || Boolean(grants.error));
+    scopeChanged && (grants.isPending || Boolean(grants.error));
   const grantableIds = useMemo(
     () =>
       new Set(
@@ -443,6 +446,9 @@ export function CollectAccessSection({
       if (scopeUpdated) {
         client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
         client.invalidateQueries({ queryKey: ["employees"] });
+        client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
+        client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
+        client.invalidateQueries({ queryKey: ["web-form-portal", employee.id] });
       }
       if (provisionResult) {
         setNewCredentials(provisionResult.credentials);
@@ -451,15 +457,21 @@ export function CollectAccessSection({
         client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
         client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
         client.invalidateQueries({ queryKey: ["web-form-portal", employee.id] });
-        setNewWebLinks(webLinkEntries);
-        setNewPortal(portalLink);
-        setWebFormError(webLinkError);
+        // Existing project credentials and the employee portal remain usable.
+        // Show sharing instructions only when a new credential was issued.
+        const newQrIssued = provisionResult.credentials.length > 0;
+        setNewWebLinks(newQrIssued ? webLinkEntries : []);
+        setNewPortal(newQrIssued ? portalLink : null);
+        setWebFormError(newQrIssued ? webLinkError : null);
         if (webLinkError) {
           notify.error(t("ODK access was issued, but the web form link could not be created."), {
             description: webLinkError,
           });
         }
       } else {
+        setNewCredentials([]);
+        setAdded([]);
+        setUnchanged([]);
         setNewWebLinks([]);
         setNewPortal(null);
         setWebFormError(null);
@@ -594,13 +606,16 @@ export function CollectAccessSection({
                         <td className="px-4 py-3">
                           {grant ? (
                             <div className="flex flex-wrap items-center gap-2">
+                              {!inMandiScope ? (
+                                <span className="text-muted-foreground text-xs">{t("Access will be removed when saved.")}</span>
+                              ) : null}
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={revoke.isPending}
-                                onClick={() => revoke.mutate(grant.grant_id)}
+                                disabled={revoke.isPending || applyAccess.isPending}
+                                onClick={() => revoke.mutate({ grant_id: grant.grant_id })}
                               >
-                                {t("Revoke")}
+                                {t("Remove checklist access")}
                               </Button>
                               {webLink?.url ? (
                                 <>
@@ -678,11 +693,6 @@ export function CollectAccessSection({
             </div>
           )}
 
-          {scopeSaveBlocked && hasActiveGrants ? (
-            <p role="status" className="text-destructive text-sm">
-              {t("Remove all active ODK Collect grants before saving a checklist scope change.")}
-            </p>
-          ) : null}
           {scopeChanged && (grants.isPending || grants.error) ? (
             <p role="status" className="text-muted-foreground text-sm">
               {t("Load active ODK access before changing checklist scope.")}
@@ -737,7 +747,7 @@ export function CollectAccessSection({
               disabled={
                 (!scopeChanged && selectedInScope.length === 0) ||
                 (selectedInScope.length > 0 && !employee.is_active) ||
-                applyAccess.isPending ||
+                applyAccess.isPending || revoke.isPending ||
                 scopeSaveBlocked ||
                 checklistsLoading ||
                 grants.isPending ||
@@ -755,6 +765,55 @@ export function CollectAccessSection({
             </p>
           ) : null}
         </section>
+
+        {(grants.data ?? []).length > 0 ? (
+          <section className="space-y-3 rounded-xl border p-4">
+            <div>
+              <h3 className="text-sm font-semibold">{t("ODK project credentials")}</h3>
+              <p className="text-muted-foreground text-xs">
+                {t("The same QR connection stays active when checklists or establishment access change. Devices receive updates when they synchronize.")}
+              </p>
+            </div>
+            <div className="divide-y rounded-lg border">
+              {(grants.data ?? []).map((credential) => (
+                <div key={`${credential.project_id}-${credential.remote_id}`} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                  <div>
+                    <p className="text-sm font-medium">{projectName(credential.project_id)}</p>
+                    <p className="text-muted-foreground text-xs">
+                      {t("{{count}} assigned checklists", { count: credential.checklists.length })}
+                    </p>
+                  </div>
+                  {credential.can_revoke && credential.credential_id ? (
+                    <Button size="sm" variant="outline" disabled={revoke.isPending || applyAccess.isPending} onClick={() => setRevokingCredential(credential)}>
+                      {t("Revoke credential")}
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            <p className="text-muted-foreground text-xs">
+              {t("On existing Collect devices, use Exactly match server in Form management to download newly assigned checklists automatically.")}
+            </p>
+          </section>
+        ) : null}
+
+        <Dialog open={Boolean(revokingCredential)} onOpenChange={(open) => { if (!open && !revoke.isPending) setRevokingCredential(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t("Revoke ODK credential?")}</DialogTitle>
+              <DialogDescription>
+                {t("This disconnects the employee from all checklists in this project. Use this only to retire a credential, for example after a device is lost. A new QR code is required to reconnect.")}
+              </DialogDescription>
+            </DialogHeader>
+            <p className="text-sm font-medium">{revokingCredential && projectName(revokingCredential.project_id)}</p>
+            <DialogFooter>
+              <Button variant="secondary" disabled={revoke.isPending} onClick={() => setRevokingCredential(null)}>{t("Cancel")}</Button>
+              <Button variant="destructive" disabled={revoke.isPending || !revokingCredential?.credential_id} onClick={() => {
+                if (revokingCredential?.credential_id) revoke.mutate({ credential_id: revokingCredential.credential_id });
+              }}>{t("Revoke credential")}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <section className="space-y-3 rounded-xl border p-4">
           <div>

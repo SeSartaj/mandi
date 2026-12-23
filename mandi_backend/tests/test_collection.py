@@ -12,20 +12,23 @@ from apps.accounts.services import update_employee
 from apps.establishments.models import Establishment, EstablishmentType
 from apps.inspections.models import Checklist
 from apps.inspections.services import deploy_checklist
-from apps.integrations.collection import provision, revoke, sync
+from apps.integrations.collection import StructureConflict, provision, revoke, sync, undo_deployment
 from apps.integrations.models import (
     CollectionSubmission,
+    CollectorCredential,
     CollectorGrant,
     EntityBinding,
     FormDeployment,
+    FormVersion,
     WebFormLink,
     WebFormPortal,
 )
 from apps.integrations.odk import CollectionError, OdkProvider
 from apps.integrations.odk import request as odk_request
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 from rest_framework.exceptions import ValidationError
@@ -81,6 +84,9 @@ class CollectionWorkflowTests(TestCase):
         self.client.force_authenticate(self.admin)
 
     def tearDown(self):
+        for version in FormVersion.objects.filter(deployment=self.deployment):
+            if version.xlsform:
+                version.xlsform.delete(save=False)
         self.checklist.xlsform.delete(save=False)
 
     def test_establishment_detail_reports_inspection_counters(self):
@@ -230,6 +236,137 @@ class CollectionWorkflowTests(TestCase):
             deploy_checklist(self.admin, self.checklist.pk)
         self.assertEqual(provider.return_value.deploy.call_count, 1)
 
+    @patch("apps.integrations.collection.deploy")
+    @patch("apps.integrations.collection.provider")
+    def test_undo_of_published_deployment_restores_previous_version(
+        self, provider, deploy
+    ):
+        provider.return_value.form_versions.return_value = [
+            {"version": "v2", "published_at": "2026-12-22T10:00:00Z"},
+            {"version": "v1", "published_at": "2026-12-21T10:00:00Z"},
+        ]
+        undo_deployment(self.admin, self.checklist.pk)
+        deploy.assert_called_once_with(
+            self.admin, self.checklist.pk, force=False, source_version="v1"
+        )
+
+    @patch("apps.integrations.collection.provider")
+    def test_undo_of_failed_unpublished_attempt_discards_draft_and_clears_error(
+        self, provider
+    ):
+        FormVersion.objects.create(
+            deployment=self.deployment,
+            version="v1",
+            schema={},
+            xlsform=ContentFile(b"previous form", name="v1.xlsx"),
+        )
+        self.deployment.status = "failed"
+        self.deployment.error = "Draft validation failed"
+        self.deployment.deployed_at = timezone.now()
+        self.deployment.save(update_fields=["status", "error", "deployed_at"])
+        provider.return_value.form_versions.return_value = [
+            {"version": "v1", "published_at": "2026-12-21T10:00:00Z"}
+        ]
+        provider.return_value.form_version_xlsform.return_value = b"previous form"
+
+        undo_deployment(self.admin, self.checklist.pk)
+
+        provider.return_value.discard_draft.assert_called_once_with(self.deployment)
+        self.deployment.refresh_from_db()
+        self.assertEqual(self.deployment.status, "deployed")
+        self.assertEqual(self.deployment.error, "")
+
+    @patch("apps.integrations.collection.deploy")
+    @patch("apps.integrations.collection.provider")
+    def test_undo_recovers_previous_version_if_central_published_before_mandi_failed(
+        self, provider, deploy
+    ):
+        FormVersion.objects.create(
+            deployment=self.deployment,
+            version="v1",
+            schema={},
+            xlsform=ContentFile(b"previous form", name="v1.xlsx"),
+        )
+        self.deployment.status = "failed"
+        self.deployment.error = "Deployment interrupted"
+        self.deployment.deployed_at = timezone.now()
+        self.deployment.started_at = timezone.now()
+        self.deployment.save(update_fields=["status", "error", "deployed_at", "started_at"])
+        provider.return_value.form_versions.return_value = [
+            {"version": self.deployment.started_at.strftime("%Y%m%d%H%M%S%f"), "published_at": "2026-12-22T10:00:00Z"},
+            {"version": "v1", "published_at": "2026-12-21T10:00:00Z"},
+        ]
+
+        undo_deployment(self.admin, self.checklist.pk)
+
+        deploy.assert_called_once_with(
+            self.admin, self.checklist.pk, force=False, source_version="v1"
+        )
+
+    @patch("apps.integrations.collection.provider")
+    def test_undo_failed_draft_preserves_untracked_live_version(self, provider):
+        self.deployment.status = "failed"
+        self.deployment.error = "Structure changed"
+        self.deployment.started_at = timezone.now()
+        self.deployment.save(update_fields=["status", "error", "started_at"])
+        provider.return_value.form_versions.return_value = [
+            {"version": "external-v2", "published_at": "2026-12-21T10:00:00Z"},
+            {"version": "external-v1", "published_at": "2026-12-20T10:00:00Z"},
+        ]
+        provider.return_value.form_version_xlsform.return_value = workbook()
+        provider.return_value.form_url.return_value = "https://collect.test/form"
+
+        response = self.client.post(f"/api/v1/checklists/{self.checklist.pk}/undo-deployment/", {}, format="json", secure=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["collection"]["status"], "deployed")
+
+        provider.return_value.discard_draft.assert_called_once()
+        provider.return_value.form_version_xlsform.assert_called_once_with(self.deployment, "external-v2")
+        provider.return_value.deploy.assert_not_called()
+        self.deployment.refresh_from_db()
+        self.assertEqual(self.deployment.status, "deployed")
+        self.assertEqual(self.deployment.error, "")
+
+    @patch("apps.integrations.collection.sync_entities", return_value={"failed": 0})
+    @patch("apps.integrations.collection.ensure_dataset", return_value="establishments")
+    @patch("apps.integrations.collection.provider")
+    def test_force_undo_retries_the_same_published_version(self, provider, ensure, sync_entities):
+        self.deployment.project_id = "9"
+        self.deployment.save(update_fields=["project_id"])
+        provider.return_value.form_versions.return_value = [
+            {"version": "v2", "published_at": "2026-12-22T10:00:00Z"},
+            {"version": "v1", "published_at": "2026-12-21T10:00:00Z"},
+        ]
+        provider.return_value.form_version_xlsform.return_value = workbook()
+        error = CollectionError("Structure changed")
+        error.structure_conflict = True
+        provider.return_value.deploy.side_effect = [error, None]
+        with self.assertRaises(StructureConflict):
+            undo_deployment(self.admin, self.checklist.pk)
+        self.deployment.refresh_from_db()
+        self.assertEqual(self.deployment.status, "deployed")
+        undo_deployment(self.admin, self.checklist.pk, force=True)
+        self.assertEqual(provider.return_value.form_version_xlsform.call_count, 2)
+        self.assertEqual(provider.return_value.form_version_xlsform.call_args.args[1], "v1")
+        self.assertEqual(provider.return_value.deploy.call_args.args[0].project_id, "9")
+        self.assertTrue(provider.return_value.deploy.call_args.kwargs["force"])
+
+    @patch("apps.integrations.collection.provider")
+    def test_undo_of_first_failed_deployment_removes_unpublished_form(self, provider):
+        self.deployment.status = "failed"
+        self.deployment.error = "Invalid form"
+        self.deployment.save(update_fields=["status", "error"])
+        self.grant.active = False
+        self.grant.save(update_fields=["active"])
+        provider.return_value.form_versions.return_value = []
+
+        undo_deployment(self.admin, self.checklist.pk)
+
+        provider.return_value.delete_form.assert_called_once_with(self.deployment)
+        self.deployment.refresh_from_db()
+        self.assertEqual(self.deployment.status, "not_deployed")
+        self.assertEqual(self.deployment.error, "")
+
     @patch("apps.integrations.odk.request")
     @patch("apps.integrations.collection.provider")
     def test_sync_stores_submissions_with_form_version_idempotently(
@@ -305,52 +442,80 @@ class CollectionWorkflowTests(TestCase):
         self.assertEqual(CollectionSubmission.objects.exclude(unresolved_entity_id="").count(), 2)
 
     @patch("apps.integrations.collection.provider")
-    def test_scope_change_requires_confirmation_and_revokes_access(self, provider):
+    def test_scope_change_updates_the_existing_credential_and_web_link(self, provider):
+        from apps.core.models import Province
+        province = Province.objects.filter(country__code="AF").first()
+        self.assertIsNotNone(province)
+        link = WebFormLink.objects.create(
+            user=self.collector, deployment=self.deployment, remote_id="77",
+            display_name="Collector", token="web-token", enketo_id="web-123",
+        )
         url = f"/api/v1/employees/{self.collector.pk}/"
-        payload = {"restrict_province_access": True, "province_ids": []}
+        payload = {"restrict_province_access": True, "province_ids": [province.pk],
+                   "restrict_establishment_type_access": True, "establishment_type_ids": ["pharmacy"]}
 
         response = self.client.patch(url, payload, format="json")
-        self.assertEqual(response.status_code, 400)
-        self.assertTrue(CollectorGrant.objects.get(pk=self.grant.pk).active)
-        provider.return_value.delete_collector.assert_not_called()
-
-        response = self.client.patch(
-            url, {**payload, "revoke_collection_access": True}, format="json"
-        )
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertFalse(
-            CollectorGrant.objects.filter(user=self.collector, active=True).exists()
-        )
-        provider.return_value.delete_collector.assert_called_once_with("1", "123")
+        expected = [f"{province.pk}:pharmacy"]
+        provider.return_value.assign_scope_keys.assert_called_once_with(self.deployment, "123", expected)
+        provider.return_value.assign_public_link_scope_keys.assert_called_once_with(self.deployment, "77", expected)
+        self.grant.refresh_from_db()
+        link.refresh_from_db()
+        self.assertTrue(self.grant.active)
+        self.assertEqual(link.token, "web-token")
+        self.assertTrue(link.active)
+        provider.return_value.delete_collector.assert_not_called()
+        self.assertTrue(response.data["has_collection_access"])
+
+        response = self.client.patch(url, {"province_ids": [], "revoke_collection_access": True}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        provider.return_value.assign_scope_keys.assert_called_with(self.deployment, "123", [])
+        provider.return_value.delete_collector.assert_not_called()
         self.collector.refresh_from_db()
         self.assertTrue(self.collector.restrict_province_access)
-        self.assertTrue(response.data["has_collection_access"] is False)
+        self.assertTrue(response.data["has_collection_access"])
+
+    @patch("apps.integrations.collection.provider")
+    def test_scope_change_failure_restores_remote_and_local_scope(self, provider):
+        provider.return_value.assign_scope_keys.side_effect = [CollectionError("offline"), None]
+        response = self.client.patch(f"/api/v1/employees/{self.collector.pk}/", {
+            "restrict_province_access": True, "province_ids": [],
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.collector.refresh_from_db()
+        self.assertFalse(self.collector.restrict_province_access)
+        self.assertEqual(provider.return_value.assign_scope_keys.call_count, 2)
+        provider.return_value.assign_scope_keys.assert_called_with(self.deployment, "123", None)
+        provider.return_value.delete_collector.assert_not_called()
 
     @patch("apps.integrations.collection.provider")
     def test_revoke_before_deactivation_and_token_not_persisted(self, provider):
         with self.assertRaises(ValidationError):
             update_employee(self.admin, self.collector.pk, {"is_active": False})
-        provider.return_value.delete_collector.side_effect = CollectionError("offline")
+        provider.return_value.unassign_collector.side_effect = CollectionError("offline")
         with self.assertRaises(CollectionError):
             revoke(self.admin, self.grant)
         self.grant.refresh_from_db()
         self.assertTrue(self.grant.active)
-        provider.return_value.delete_collector.side_effect = None
+        provider.return_value.unassign_collector.side_effect = None
         revoke(self.admin, self.grant)
-        provider.return_value.create_collector.return_value = {
-            "id": "124",
-            "token": "private-token",
-        }
-        provider.return_value.collector_configuration.return_value = {
-            "server_url": "https://collect.test/v1/key/private-token/projects/1"
-        }
+        credential = CollectorCredential.objects.get(user=self.collector, active=True)
+        listing = self.client.get(f"/api/v1/employees/{self.collector.pk}/collection-access/")
+        self.assertEqual(listing.data[0]["credential_id"], credential.pk)
+        self.assertEqual(listing.data[0]["checklists"], [])
         result = provision(self.admin, self.collector, [self.checklist.pk])
-        self.assertIn("private-token", result["credentials"][0]["server_url"])
+        self.assertEqual(result["credentials"], [])
+        self.assertEqual(len(result["added"]), 1)
         self.assertNotIn("token", [field.name for field in CollectorGrant._meta.fields])
-        provider.return_value.create_collector.assert_called_once_with("1", "Collector")
+        self.assertNotIn("token", [field.name for field in CollectorCredential._meta.fields])
+        provider.return_value.create_collector.assert_not_called()
         provider.return_value.assign_collector.assert_called_once()
-        revoke(self.admin, CollectorGrant.objects.get(user=self.collector, active=True))
-        provider.return_value.delete_collector.assert_called_with("1", "124")
+        with self.assertRaises(ValidationError):
+            update_employee(self.admin, self.collector.pk, {"is_active": False})
+        response = self.client.delete(f"/api/v1/employees/{self.collector.pk}/collection-access/", {"credential_id": credential.pk}, format="json")
+        self.assertEqual(response.status_code, 204)
+        provider.return_value.delete_collector.assert_called_once_with("1", "123")
+        self.assertFalse(CollectorGrant.objects.filter(user=self.collector, active=True).exists())
         update_employee(self.admin, self.collector.pk, {"is_active": False})
         self.collector.refresh_from_db()
         self.assertFalse(self.collector.is_active)
@@ -413,10 +578,62 @@ class CollectionWorkflowTests(TestCase):
         )
 
         revoke(self.admin, grants[1])
-        provider.return_value.delete_collector.assert_called_once_with("1", "200")
+        provider.return_value.delete_collector.assert_not_called()
         self.assertEqual(
             CollectorGrant.objects.filter(user=worker, active=True).count(), 0
         )
+        self.assertEqual(CollectorCredential.objects.filter(user=worker, active=True).count(), 1)
+        result = provision(self.admin, worker, [self.checklist.pk, other.pk])
+        self.assertEqual(result["credentials"], [])
+        self.assertEqual(len(result["added"]), 2)
+        self.assertEqual(provider.return_value.create_collector.call_count, 1)
+
+    @patch("apps.integrations.collection.provider")
+    def test_checklist_scope_change_removes_only_excluded_assignments(self, provider):
+        other = Checklist.objects.create(code="more", name="More", xlsform=SimpleUploadedFile("more.xlsx", workbook()))
+        self.addCleanup(other.xlsform.delete, save=False)
+        deployment = FormDeployment.objects.create(checklist=other, provider="odk", project_id="1", form_id="other", status="deployed")
+        other_grant = CollectorGrant.objects.create(user=self.collector, deployment=deployment, remote_id="123")
+        update_employee(self.admin, self.collector.pk, {"restrict_checklist_access": True, "checklist_ids": [other.pk]})
+        self.grant.refresh_from_db()
+        other_grant.refresh_from_db()
+        self.assertFalse(self.grant.active)
+        self.assertTrue(other_grant.active)
+        provider.return_value.unassign_collector.assert_called_once_with(self.deployment, "123")
+        provider.return_value.delete_collector.assert_not_called()
+        update_employee(self.admin, self.collector.pk, {"checklist_ids": [self.checklist.pk, other.pk]})
+        result = provision(self.admin, self.collector, [self.checklist.pk])
+        self.assertEqual(result["credentials"], [])
+        self.assertEqual(len(result["added"]), 1)
+        provider.return_value.create_collector.assert_not_called()
+
+    @patch("apps.integrations.collection.provider")
+    def test_failed_multi_project_provision_keeps_existing_credential(self, provider):
+        first = Checklist.objects.create(code="extra-one", name="Extra one", xlsform=SimpleUploadedFile("one.xlsx", workbook()))
+        second = Checklist.objects.create(code="extra-two", name="Extra two", xlsform=SimpleUploadedFile("two.xlsx", workbook()))
+        self.addCleanup(first.xlsform.delete, save=False)
+        self.addCleanup(second.xlsform.delete, save=False)
+        one = FormDeployment.objects.create(checklist=first, provider="odk", project_id="1", form_id="extra-one", status="deployed")
+        FormDeployment.objects.create(checklist=second, provider="odk", project_id="2", form_id="extra-two", status="deployed")
+        provider.return_value.create_collector.return_value = {"id": "300", "token": "secret"}
+        provider.return_value.assign_scope.side_effect = [None, CollectionError("Project inaccessible")]
+        with self.assertRaises(CollectionError):
+            provision(self.admin, self.collector, [first.pk, second.pk])
+        provider.return_value.unassign_collector.assert_called_once_with(one, "123")
+        provider.return_value.delete_collector.assert_called_once_with("2", "300")
+        self.assertEqual(list(CollectorGrant.objects.filter(user=self.collector, active=True).values_list("pk", flat=True)), [self.grant.pk])
+
+    def test_migration_preserves_active_remote_credentials(self):
+        from django.apps import apps
+        from django.db import connection
+        from importlib import import_module
+        from types import SimpleNamespace
+
+        migration = import_module("apps.integrations.migrations.0015_collectorcredential")
+        migration.copy_active_credentials(apps, SimpleNamespace(connection=connection))
+        migration.copy_active_credentials(apps, SimpleNamespace(connection=connection))
+        credential = CollectorCredential.objects.get(user=self.collector, active=True)
+        self.assertEqual((credential.project_id, credential.remote_id), ("1", "123"))
 
     @patch("apps.integrations.collection.provider")
     def test_checklists_in_different_projects_get_separate_credentials(self, provider):
@@ -819,7 +1036,7 @@ class WebFormLinkTests(TestCase):
         self.assertIn("Grant ODK access", str(response.data))
 
     @patch("apps.integrations.collection.provider")
-    def test_revoke_deletes_web_form_link_before_collector(self, provider):
+    def test_revoke_deletes_web_form_link_and_keeps_collector(self, provider):
         link = WebFormLink.objects.create(
             user=self.collector,
             deployment=self.deployment,
@@ -832,7 +1049,8 @@ class WebFormLinkTests(TestCase):
         provider.return_value.delete_public_link.assert_called_once_with(
             self.deployment, "55"
         )
-        provider.return_value.delete_collector.assert_called_once_with("1", "123")
+        provider.return_value.unassign_collector.assert_called_once_with(self.deployment, "123")
+        provider.return_value.delete_collector.assert_not_called()
         link.refresh_from_db()
         self.grant.refresh_from_db()
         self.assertFalse(link.active)
@@ -1059,6 +1277,71 @@ class WebFormPortalTests(TestCase):
         self.assertEqual(adapter.create_public_link.call_count, 1)
 
 
+@override_settings(
+    COLLECTION_PROVIDER="odk",
+    ODK_PROJECT_ID="1",
+    ODK_PUBLIC_URL="https://collect.test",
+)
+class RevokeTransactionTests(TransactionTestCase):
+    """Revocation must work outside an enclosing test/caller transaction."""
+
+    serialized_rollback = True
+
+    def setUp(self):
+        self.admin = get_user_model().objects.create_superuser(
+            username="revoke-admin", password="TestPassword-2026!"
+        )
+        self.collector = get_user_model().objects.create_user(
+            username="revoke-collector", display_name="Revoke Collector"
+        )
+        self.checklist = Checklist.objects.create(
+            code="revoke",
+            name="Revoke checklist",
+            xlsform=SimpleUploadedFile("revoke.xlsx", workbook()),
+        )
+        self.addCleanup(self.checklist.xlsform.delete, save=False)
+        self.deployment = FormDeployment.objects.create(
+            checklist=self.checklist,
+            provider="odk",
+            project_id="1",
+            form_id="mandi_revoke",
+            status="deployed",
+        )
+        self.grant = CollectorGrant.objects.create(
+            user=self.collector, deployment=self.deployment, remote_id="900"
+        )
+        self.link = WebFormLink.objects.create(
+            user=self.collector,
+            deployment=self.deployment,
+            remote_id="91",
+            display_name="Revoke Collector",
+            token="tok",
+            enketo_id="enketo90",
+        )
+
+    @patch("apps.integrations.collection.provider")
+    def test_revoke_grant_outside_transaction(self, provider):
+        revoke(self.admin, self.grant)
+        self.grant.refresh_from_db()
+        self.link.refresh_from_db()
+        self.assertFalse(self.grant.active)
+        self.assertFalse(self.link.active)
+        provider.return_value.delete_public_link.assert_called_once_with(
+            self.deployment, "91"
+        )
+
+    @patch("apps.integrations.web_forms.provider")
+    def test_revoke_links_helper_outside_transaction(self, provider):
+        from apps.integrations.web_forms import revoke_links_for_grant
+
+        self.assertEqual(revoke_links_for_grant(self.grant), 1)
+        self.link.refresh_from_db()
+        self.assertFalse(self.link.active)
+        provider.return_value.delete_public_link.assert_called_once_with(
+            self.deployment, "91"
+        )
+
+
 class WebFormManifestTests(TestCase):
     def setUp(self):
         self.client = APIClient()
@@ -1128,6 +1411,8 @@ class OdkAdapterTests(SimpleTestCase):
                 payload = json.loads(zlib.decompress(b64decode(make.call_args.args[0])))
                 self.assertEqual(payload["general"]["server_url"], server_url)
                 self.assertEqual(payload["general"]["autosend"], "cellular_only")
+                self.assertEqual(payload["general"]["constraint_behavior"], "on_finalize")
+                self.assertEqual(payload["general"]["form_update_mode"], "match_exactly")
 
     def test_settings_qr_is_a_png_data_uri(self):
         from apps.integrations.odk import build_settings_qr
@@ -1190,6 +1475,30 @@ class OdkAdapterTests(SimpleTestCase):
             [item["version"] for item in OdkProvider().form_versions(deployment)],
             ["3"],
         )
+        request.return_value.json.return_value = [
+            {"version": "", "publishedAt": "2026-11-16T10:00:00Z"}
+        ]
+        self.assertEqual(
+            OdkProvider().form_versions(deployment),
+            [{"version": "", "published_at": "2026-11-16T10:00:00Z"}],
+        )
+
+    @patch("apps.integrations.odk.request")
+    def test_form_version_workbook_download_uses_quoted_version_path(self, request):
+        deployment = Mock(project_id="1", form_id="form name")
+        request.return_value.content = b"previous xlsform"
+        content = OdkProvider().form_version_xlsform(deployment, "version 1")
+        self.assertEqual(content, b"previous xlsform")
+        request.assert_called_once_with(
+            "GET", "projects/1/forms/form%20name/versions/version%201.xlsx"
+        )
+
+    @patch("apps.integrations.odk.request")
+    def test_discard_draft_is_idempotent_when_central_has_no_draft(self, request):
+        error = CollectionError("Missing")
+        error.__cause__ = requests.HTTPError(response=Mock(status_code=404))
+        request.side_effect = error
+        OdkProvider().discard_draft(Mock(project_id="1", form_id="form"))
 
     @patch("apps.integrations.odk.request")
     def test_revocation_is_idempotent_after_external_deletion(self, request):

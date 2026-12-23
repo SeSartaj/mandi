@@ -7,6 +7,7 @@ import {
   FileSpreadsheet,
   FolderKanban,
   Rocket,
+  Undo2,
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -33,12 +34,26 @@ function structureConflict(error: unknown) {
   return (error as { response?: { status?: number } } | null)?.response?.status === 409;
 }
 
+function DeploymentErrorDetails({ message }: { message: string }) {
+  const { t } = useTranslation();
+  return (
+    <details className="min-w-0 text-sm">
+      <summary className="cursor-pointer font-medium">{t("View error details")}</summary>
+      <p className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] select-text">
+        {message}
+      </p>
+    </details>
+  );
+}
+
 export default function ChecklistsPage() {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [deploying, setDeploying] = useState<Checklist | null>(null);
+  const [undoingChecklist, setUndoingChecklist] = useState<Checklist | null>(null);
+  const [deploymentError, setDeploymentError] = useState<Checklist | null>(null);
   const [deletingChecklist, setDeletingChecklist] = useState<Checklist | null>(null);
   const [editing, setEditing] = useState<Checklist | null>(null);
   const [projectsOpen, setProjectsOpen] = useState(false);
@@ -60,13 +75,27 @@ export default function ChecklistsPage() {
       notify.success(t("{{entity}} deployed.", { entity: t("Checklist") }));
       setDeploying(null);
     },
-    onError: (error) =>
-      notify.error(t("Could not complete the action."), {
-        description: errorMessage(error),
-      }),
+    onError: () => notify.error(t("Deployment failed")),
     onSettled: () => {
       client.invalidateQueries({ queryKey: ["checklists"] });
       client.invalidateQueries({ queryKey: ["form-checklists"] });
+      client.invalidateQueries({ queryKey: ["checklist"] });
+      client.invalidateQueries({ queryKey: ["checklist-versions"] });
+    },
+  });
+  const undoDeployment = useMutation({
+    mutationFn: ({ checklist, force }: { checklist: Checklist; force?: boolean }) =>
+      api.post(`/checklists/${checklist.id}/undo-deployment/`, { force: Boolean(force) }),
+    onSuccess: () => {
+      notify.success(t("Checklist deployment restored."));
+      setUndoingChecklist(null);
+    },
+    onError: () => notify.error(t("Could not complete the action.")),
+    onSettled: () => {
+      client.invalidateQueries({ queryKey: ["checklists"] });
+      client.invalidateQueries({ queryKey: ["form-checklists"] });
+      client.invalidateQueries({ queryKey: ["checklist"] });
+      client.invalidateQueries({ queryKey: ["checklist-versions"] });
     },
   });
   const downloadXls = useMutation({
@@ -141,7 +170,14 @@ export default function ChecklistsPage() {
       )
     : rows;
   const deployingId = deploy.isPending && deploy.variables ? deploy.variables.checklist.id : null;
-  const mutationError = deploy.error ?? deleteChecklist.error ?? downloadCsv.error ?? downloadXls.error;
+  const failedDeployment = rows.find(
+    (checklist) => checklist.id === deploying?.id && checklist.collection.status === "failed",
+  );
+  const openUndo = (checklist: Checklist) => {
+    undoDeployment.reset();
+    setDeploymentError(null);
+    setUndoingChecklist(checklist);
+  };
 
   return (
     <div className="space-y-6">
@@ -210,15 +246,6 @@ export default function ChecklistsPage() {
         totalItems={filtered.length}
         tableClassName="min-w-[760px]"
       >
-        {mutationError ? (
-          <TableRow>
-            <TableCell colSpan={6} className="p-0">
-              <div role="alert" className="error-box m-3">
-                {errorMessage(mutationError)}
-              </div>
-            </TableCell>
-          </TableRow>
-        ) : null}
         {filtered.map((checklist, index) => (
           <TableRow key={checklist.id}>
             <TableCell className="text-muted-foreground tabular-nums">{index + 1}</TableCell>
@@ -258,11 +285,33 @@ export default function ChecklistsPage() {
                     <SystemDateTime value={checklist.collection.deployed_at} includeTime />
                   </small>
                 ) : null}
+                {checklist.collection.error.startsWith("The form's structure differs") && (
+                  <small className="text-destructive block">{t("Form structure changed")}</small>
+                )}
                 {checklist.collection.error ? (
-                  <small className="text-destructive block max-w-72 whitespace-normal">
-                    {checklist.collection.error}
-                  </small>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 text-destructive"
+                    onClick={() => setDeploymentError(checklist)}
+                  >
+                    {t("View error details")}
+                  </Button>
                 ) : null}
+                {checklist.collection.status === "failed" && (
+                  <Can permission="inspections.deploy_checklist">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex w-fit"
+                      disabled={undoDeployment.isPending || deploy.isPending}
+                      onClick={() => openUndo(checklist)}
+                    >
+                      <Undo2 className="size-4" aria-hidden="true" />
+                      {t("Undo failed deployment")}
+                    </Button>
+                  </Can>
+                )}
                 {checklist.collection.url ? (
                   <a
                     className="text-link"
@@ -289,6 +338,15 @@ export default function ChecklistsPage() {
                   </DropdownMenuItem>
                 </Can>
                 <Can permission="inspections.deploy_checklist">
+                  {["failed", "deployed"].includes(checklist.collection.status) && (
+                    <DropdownMenuItem
+                      disabled={undoDeployment.isPending || deploy.isPending}
+                      onSelect={() => openUndo(checklist)}
+                    >
+                      <Undo2 className="size-4" aria-hidden="true" />
+                      {t(checklist.collection.status === "failed" ? "Undo failed deployment" : "Undo latest deployment")}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem
                     disabled={
                       !checklist.xlsform ||
@@ -377,7 +435,22 @@ export default function ChecklistsPage() {
         {projects.error ? <p className="muted text-sm">{errorMessage(projects.error)}</p> : null}
         {deploy.error && (
           <div role="alert" className="error-box space-y-3">
-            <p>{errorMessage(deploy.error)}</p>
+            <p className="font-medium">{t(structureConflict(deploy.error) ? "Form structure changed" : "Deployment failed")}</p>
+            <DeploymentErrorDetails message={errorMessage(deploy.error)} />
+            {failedDeployment && (
+              <Button
+                variant="outline"
+                disabled={deploy.isPending || undoDeployment.isPending}
+                onClick={() => {
+                  setDeploying(null);
+                  deploy.reset();
+                  openUndo(failedDeployment);
+                }}
+              >
+                <Undo2 className="size-4" aria-hidden="true" />
+                {t("Undo failed deployment")}
+              </Button>
+            )}
             {structureConflict(deploy.error) ? (
               <>
                 <p className="text-sm">
@@ -398,6 +471,99 @@ export default function ChecklistsPage() {
             ) : null}
           </div>
         )}
+      </AppDialog>
+
+      <AppDialog
+        open={Boolean(deploymentError)}
+        onOpenChange={(value) => { if (!value) setDeploymentError(null); }}
+        title={t("Deployment error")}
+        description={deploymentError?.name}
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDeploymentError(null)}>{t("Close")}</Button>
+            {deploymentError?.collection.status === "failed" && (
+              <Can permission="inspections.deploy_checklist">
+                <Button onClick={() => openUndo(deploymentError)} disabled={undoDeployment.isPending || deploy.isPending}>
+                  <Undo2 className="size-4" aria-hidden="true" />
+                  {t("Undo failed deployment")}
+                </Button>
+              </Can>
+            )}
+          </>
+        }
+      >
+        <p className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] select-text text-sm">
+          {deploymentError?.collection.error}
+        </p>
+      </AppDialog>
+
+      <AppDialog
+        open={Boolean(undoingChecklist)}
+        onOpenChange={(value) => {
+          if (!value && !undoDeployment.isPending) {
+            setUndoingChecklist(null);
+            undoDeployment.reset();
+          }
+        }}
+        title={t(undoingChecklist?.collection.status === "failed" ? "Undo failed deployment?" : "Undo latest deployment?")}
+        description={t(
+          "If the last attempt did not publish, Mandi will remove its draft and clear the error. If no version has ever been published, Mandi will move the unpublished form to Trash. If it did publish, Mandi will publish the previous form version as a new version. Existing submissions are kept.",
+        )}
+        showCloseButton={!undoDeployment.isPending}
+        footer={
+          <>
+            <CancelButton
+              variant="secondary"
+              disabled={undoDeployment.isPending}
+              onClick={() => {
+                setUndoingChecklist(null);
+                undoDeployment.reset();
+              }}
+            />
+            {undoDeployment.error && structureConflict(undoDeployment.error) ? (
+              <Button
+                variant="destructive"
+                disabled={undoDeployment.isPending}
+                onClick={() => {
+                  if (undoingChecklist)
+                    undoDeployment.mutate({ checklist: undoingChecklist, force: true });
+                }}
+              >
+                {undoDeployment.isPending ? t("Restoring…") : t("Restore anyway")}
+              </Button>
+            ) : (
+              <Button
+                variant="destructive"
+                disabled={undoDeployment.isPending}
+                onClick={() => {
+                  if (undoingChecklist)
+                    undoDeployment.mutate({ checklist: undoingChecklist });
+                }}
+              >
+                {undoDeployment.isPending ? t("Restoring…") : t("Undo deployment")}
+              </Button>
+            )}
+          </>
+        }
+      >
+        {undoingChecklist ? <p className="font-medium">{undoingChecklist.name}</p> : null}
+        <p className="text-muted-foreground text-sm">
+          {t("If a published version exists, the uploaded XLSForm will be replaced by the restored version.")}
+        </p>
+        {undoDeployment.error ? (
+          <div role="alert" className="error-box mt-4">
+            <p className="font-medium">{t("Could not complete the action.")}</p>
+            <DeploymentErrorDetails message={errorMessage(undoDeployment.error)} />
+            {structureConflict(undoDeployment.error) ? (
+              <p className="mt-2 text-sm">
+                {t(
+                  "The restored form has structural changes that could affect how older submissions are read. Continue only if you accept that risk.",
+                )}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </AppDialog>
 
       <AppDialog

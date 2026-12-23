@@ -106,6 +106,7 @@ for route, view in [
     ("checklists/metadata/", api.ChecklistMetadata),
     ("checklists/<int:pk>/", api.ChecklistDetail),
     ("checklists/<int:pk>/deploy/", api.ChecklistDeploy),
+    ("checklists/<int:pk>/undo-deployment/", api.ChecklistUndoDeployment),
 ]:
     urlpatterns.append(path("api/v1/" + route, view.as_view()))
 

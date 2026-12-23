@@ -260,7 +260,10 @@ def update_employee(actor, pk, data):
     from django.shortcuts import get_object_or_404
 
     from apps.inspections.models import Checklist
-    from apps.integrations.models import CollectorGrant
+    from apps.integrations.models import CollectorCredential, CollectorGrant
+    from apps.integrations import collection
+    from apps.integrations.odk_access_scope import permitted_scope_keys
+    from apps.integrations.providers import CollectionError
 
     require(actor, "accounts.change_user")
     # Out-of-scope employees are invisible to a manager, not merely forbidden.
@@ -286,15 +289,12 @@ def update_employee(actor, pk, data):
                 "restrict_checklist_access": "You cannot grant checklist access beyond your own."
             }
         )
-    if (
-        any(
-            key in data
-            for key in ("is_active", "checklist_ids", "restrict_checklist_access")
-        )
-        and CollectorGrant.objects.filter(user=user, active=True).exists()
+    if data.get("is_active") is False and (
+        CollectorCredential.objects.filter(user=user, active=True).exists()
+        or CollectorGrant.objects.filter(user=user, active=True).exists()
     ):
         raise ValidationError(
-            "Revoke this employee's collection access before changing their account or checklist access."
+            "Revoke this employee's ODK credentials before deactivating their account."
         )
     scope_keys = (
         "restrict_province_access",
@@ -302,19 +302,11 @@ def update_employee(actor, pk, data):
         "province_ids",
         "establishment_type_ids",
     )
-    revoke_requested = bool(data.pop("revoke_collection_access", False))
-    if any(key in data for key in scope_keys):
-        grants = list(CollectorGrant.objects.filter(user=user, active=True))
-        if grants:
-            if not revoke_requested:
-                raise ValidationError(
-                    "Changing establishment access revokes this employee's ODK "
-                    "Collect access. Confirm the revocation to continue."
-                )
-            from apps.integrations import collection
-
-            for grant in grants:
-                collection.revoke(actor, grant)
+    # Older clients sent this flag with a scope change. Scope updates now keep
+    # the credential; invalidating it requires the explicit revocation action.
+    data.pop("revoke_collection_access", None)
+    access_changed = any(key in data for key in (*scope_keys, "checklist_ids", "restrict_checklist_access"))
+    previous_scope = permitted_scope_keys(user) if access_changed else None
     if any(key in data for key in scope_keys) and user.pk == actor.pk:
         raise ValidationError("Ask another administrator to change your own access.")
     if any(key in data for key in scope_keys) and not actor.is_superuser:
@@ -420,6 +412,11 @@ def update_employee(actor, pk, data):
 
         user.allowed_checklists.set(requested_ids)
     user.save()
+    if access_changed:
+        try:
+            collection.synchronize_employee_access(actor, user, previous_scope, permitted_scope_keys(user))
+        except CollectionError as exc:
+            raise ValidationError({"collection": str(exc)}) from exc
     if "password" in data or not user.is_active:
         from .models import ApiSession
         ApiSession.objects.filter(user=user).delete()

@@ -6,6 +6,7 @@ from .accounts import Logout as Logout
 from .accounts import Me as Me
 from .accounts import PermissionGroups as PermissionGroups
 from .checklists import ChecklistDeploy as ChecklistDeploy
+from .checklists import ChecklistUndoDeployment as ChecklistUndoDeployment
 from .checklists import ChecklistDetail as ChecklistDetail
 from .checklists import Checklists as Checklists
 from .checklists import ChecklistVersions as ChecklistVersions

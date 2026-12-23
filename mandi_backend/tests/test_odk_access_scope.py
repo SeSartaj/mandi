@@ -69,7 +69,7 @@ class CentralScopeTests(ScopeKeyTests):
             self.props.add(kwargs['json']['name']); return Mock()
         if method == 'PATCH' and path.endswith('/datasets/establishments'):
             self.filter = kwargs['json']['accessFilter']; return Mock()
-        if method == 'PATCH' and '/app-users/' in path:
+        if method == 'PATCH' and ('/app-users/' in path or '/public-links/' in path):
             values = self.users.setdefault(path, {})
             for k, v in kwargs['json']['properties'].items():
                 if v is None: values.pop(k, None)
@@ -100,6 +100,21 @@ class CentralScopeTests(ScopeKeyTests):
         with patch.object(access, '_request', side_effect=self.request):
             access.assign_collector_scope(1, 'establishments', 12, self.user)
         self.assertEqual(self.users['projects/1/app-users/12'], {access.GLOBAL_ACTOR_PROPERTY: access.GLOBAL_SCOPE_VALUE})
+
+    def test_public_link_and_app_user_scope_can_be_changed_in_place(self):
+        app_user = 'projects/1/app-users/12'
+        public_link = 'projects/1/forms/test/public-links/20'
+        for path in (app_user, public_link):
+            self.users[path] = {access.GLOBAL_ACTOR_PROPERTY: 'all'}
+        keys = [f'{p.pk}:{self.types[0].pk}' for p in self.provinces]
+        with patch.object(access, '_request', side_effect=self.request):
+            for path in (app_user, public_link):
+                access.set_actor_scope(1, 'establishments', path, keys)
+                self.assertEqual(set(self.users[path].values()), set(keys))
+                access.set_actor_scope(1, 'establishments', path, keys[:1])
+                self.assertEqual(set(self.users[path].values()), set(keys[:1]))
+                access.set_actor_scope(1, 'establishments', path, [])
+                self.assertEqual(self.users[path], {})
 
     def test_missing_or_unexpected_policy_fails_closed(self):
         self.filter = None
@@ -156,6 +171,39 @@ class CentralScopeTests(ScopeKeyTests):
         with patch.object(access, '_request', side_effect=central), self.assertRaises(CollectionError):
             access.configure_project_access(1, 'establishments')
         self.assertFalse(any(method == 'PATCH' for method, path in calls))
+
+    @patch('apps.integrations.entities.download_entities', return_value={})
+    @patch('apps.integrations.entities.sync_entities', return_value={'failed': 0, 'central_only': 0})
+    @patch('apps.integrations.entities.ensure_dataset')
+    def test_setup_preserves_managed_app_users_and_links(self, ensure, sync, download):
+        from unittest.mock import Mock
+        from apps.inspections.models import Checklist
+        from apps.integrations.models import CollectorCredential, CollectorGrant, FormDeployment, WebFormLink
+        self.user.allowed_provinces.add(self.provinces[0])
+        self.user.restrict_establishment_type_access = True
+        self.user.save(update_fields=["restrict_establishment_type_access"])
+        self.user.allowed_establishment_types.add(self.types[0])
+        CollectorCredential.objects.create(user=self.user, project_id="1", remote_id="12")
+        deployment = FormDeployment.objects.create(checklist=Checklist.objects.create(code="scope", name="Scope"), project_id="1", form_id="test", status="deployed")
+        CollectorGrant.objects.create(user=self.user, deployment=deployment, remote_id="12")
+        WebFormLink.objects.create(user=self.user, deployment=deployment, remote_id="20", token="token", display_name="Collector")
+        self.filter = None
+        self.props = set()
+        def central(method, path, **kwargs):
+            if method == 'GET' and path.endswith('/app-users'):
+                return Mock(json=lambda: [{'id': 12, 'token': 'secret'}])
+            if method == 'GET' and path.endswith('/assignments/formfill'):
+                return Mock(json=lambda: [])
+            if method == 'GET' and path.endswith('/forms'):
+                return Mock(json=lambda: [{'xmlFormId': 'test'}])
+            if method == 'GET' and path.endswith('/public-links'):
+                return Mock(json=lambda: [{'id': 20, 'token': 'web-token'}])
+            return self.request(method, path, **kwargs)
+        with patch.object(access, '_request', side_effect=central):
+            self.assertTrue(access.configure_project_access(1, 'establishments'))
+        expected = {f'{self.provinces[0].pk}:{self.types[0].pk}'}
+        self.assertEqual(set(self.users['projects/1/app-users/12'].values()), expected)
+        self.assertEqual(set(self.users['projects/1/forms/test/public-links/20'].values()), expected)
 
     def test_public_link_scope_unrestricted_returns_global_property(self):
         self.user.restrict_province_access = False

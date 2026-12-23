@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from apps.accounts.services import require, scope_checklists
 from apps.integrations import collection, odk, web_forms
-from apps.integrations.models import CollectionSubmission, CollectorGrant, WebFormLink, WebFormPortal
+from apps.integrations.models import CollectionSubmission, CollectorCredential, CollectorGrant, WebFormLink, WebFormPortal
 from apps.integrations.providers import CollectionError, provider
 from apps.integrations.submissions import (
     INSPECTION_FINDINGS_GATE,
@@ -303,34 +303,35 @@ class CollectionSubmissionActivity(APIView):
 
 class CollectorAccess(APIView):
     def get(self, request, pk):
+        from django.contrib.auth import get_user_model
+        from django.db import transaction
+        from apps.accounts.services import scope_employees
+
         require(request.user, "accounts.change_user")
-        grants = scope_checklists(
-            request.user,
-            CollectorGrant.objects.filter(user_id=pk, active=True),
-            "deployment__checklist_id",
-        ).select_related("deployment__checklist")
-        grouped = {}
-        for grant in grants.order_by(
-            "deployment__project_id", "deployment__checklist__name"
-        ):
-            project_id = str(grant.deployment.project_id)
-            key = (project_id, grant.remote_id)
-            credential = grouped.setdefault(
-                key,
-                {
-                    "project_id": int(project_id),
-                    "remote_id": grant.remote_id,
-                    "checklists": [],
-                },
-            )
-            credential["checklists"].append(
-                {
-                    "grant_id": grant.pk,
-                    "checklist_id": grant.deployment.checklist_id,
-                    "checklist_name": grant.deployment.checklist.name,
-                }
-            )
-        return Response(list(grouped.values()))
+        with transaction.atomic():
+            user = get_object_or_404(scope_employees(
+                request.user, get_user_model().objects.select_for_update()
+            ), pk=pk)
+            credentials = list(collection.active_credentials(user).order_by("project_id", "pk"))
+            grants = CollectorGrant.objects.filter(user=user, active=True)
+            visible = scope_checklists(request.user, grants, "deployment__checklist_id").select_related("deployment__checklist")
+            by_credential = {}
+            for grant in visible.order_by("deployment__checklist__name"):
+                key = (grant.deployment.provider, grant.deployment.project_id, grant.remote_id)
+                by_credential.setdefault(key, []).append(collection._grant_summary(grant))
+            results = []
+            for credential in credentials:
+                key = (credential.provider, credential.project_id, credential.remote_id)
+                checklists = by_credential.get(key, [])
+                count = grants.filter(deployment__provider=credential.provider, deployment__project_id=credential.project_id, remote_id=credential.remote_id).count()
+                results.append({
+                    "credential_id": credential.pk,
+                    "project_id": int(credential.project_id),
+                    "remote_id": credential.remote_id,
+                    "checklists": checklists,
+                    "can_revoke": len(checklists) == count,
+                })
+        return Response(results)
 
     def post(self, request, pk):
         from django.contrib.auth import get_user_model
@@ -376,16 +377,19 @@ class CollectorAccess(APIView):
         require(request.user, "accounts.change_user")
 
         class Input(serializers.Serializer):
-            grant_id = serializers.IntegerField(min_value=1)
+            grant_id = serializers.IntegerField(min_value=1, required=False)
+            credential_id = serializers.IntegerField(min_value=1, required=False)
 
         values = validated(Input, request.data)
-        grant = get_object_or_404(
-            CollectorGrant.objects.select_related("deployment"),
-            pk=values["grant_id"],
-            user_id=pk,
-        )
+        if ("grant_id" in values) == ("credential_id" in values):
+            raise ValidationError("Select one checklist assignment or credential to revoke.")
         try:
-            collection.revoke(request.user, grant)
+            if "grant_id" in values:
+                grant = get_object_or_404(CollectorGrant.objects.select_related("deployment"), pk=values["grant_id"], user_id=pk)
+                collection.revoke(request.user, grant)
+            else:
+                credential = get_object_or_404(CollectorCredential.objects.select_related("user"), pk=values["credential_id"], user_id=pk)
+                collection.revoke_credential(request.user, credential)
         except CollectionError as exc:
             raise ValidationError(str(exc)) from exc
         return Response(status=204)

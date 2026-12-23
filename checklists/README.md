@@ -1,5 +1,9 @@
 # Pharmacy inspection XLSForm
 
+For new checklists and updates, follow the current user preferences in
+[AGENTS.md](AGENTS.md). The documentation below describes the historical
+hospital-pharmacy form and its original design.
+
 `pharmacy_inspection_checklist_1405.xlsx` is an XLSForm version of the AFDA / MoPH
 national checklist **«چک لست ملی بازرسی دواخانه های شفاخانه ها – سال ۱۴۰۵»**.
 
@@ -99,3 +103,4 @@ docker exec kobofe-kpi-1 python -c "from pyxform.xls2xform import xls2xform_conv
 | `kabul_pharmacy_checklist.xlsx` | `build_kabul_pharmacy_checklist.py` | `KABUL-PHARMACY.md` – short Kabul pharmacy form in Dari/Pashto/English, one screen per section: automatic location, audit data and inspection duration, five evidence photos, 0/1 scoring of three sections with automatic percentages, samples/quarantine repeat, inspector signatures |
 | `media_test_checklist.xlsx` | `build_media_test_checklist.py` | `MEDIA-TEST.md` – exercises every input type |
 | `establishment_inspection_form.xlsx` | `build_establishment_inspection_form.py` | `INSPECTION-DEMO.md` |
+| `outputs/factory-inspection/factory_gmp_inspection_dari_pashto_v1.xlsx` | `build_factory_checklist.mjs` | [FACTORY-GMP.md](FACTORY-GMP.md) – AFDA pharmaceutical manufacturing GMP inspection, Dari and Pashto |

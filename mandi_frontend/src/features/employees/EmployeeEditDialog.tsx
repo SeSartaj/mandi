@@ -55,7 +55,7 @@ export function EmployeeEditDialog({ employee, onClose }: Props) {
   });
 
   const save = useMutation({
-    mutationFn: async (revokeAccess: boolean) => {
+    mutationFn: async () => {
       const values: Record<string, unknown> = { display_name: name, position };
       if (email !== employee.email) values.email = email;
       const password = passwordForm.getValues("password");
@@ -70,7 +70,6 @@ export function EmployeeEditDialog({ employee, onClose }: Props) {
         values.province_ids = provinces;
       if (JSON.stringify(types) !== JSON.stringify(employee.allowed_establishment_types))
         values.establishment_type_ids = types;
-      if (revokeAccess) values.revoke_collection_access = true;
       return api.patch<EmployeeDetail>(`/employees/${employee.id}/`, values);
     },
     onSuccess: (response) => {
@@ -78,6 +77,9 @@ export function EmployeeEditDialog({ employee, onClose }: Props) {
       client.setQueryData(["employee", String(employee.id), {}], response.data);
       client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
       client.invalidateQueries({ queryKey: ["employees"] });
+      client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
+      client.invalidateQueries({ queryKey: ["web-form-links", employee.id] });
+      client.invalidateQueries({ queryKey: ["web-form-portal", employee.id] });
       onClose();
     },
     onError: (error) =>
@@ -88,14 +90,6 @@ export function EmployeeEditDialog({ employee, onClose }: Props) {
 
   const toggle = <T,>(list: T[], value: T) =>
     list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
-
-  const scopeChanged =
-    provinceRestricted !== employee.restrict_province_access ||
-    typeRestricted !== employee.restrict_establishment_type_access ||
-    JSON.stringify(provinces) !== JSON.stringify(employee.allowed_provinces) ||
-    JSON.stringify(types) !== JSON.stringify(employee.allowed_establishment_types);
-  const revokesCollectAccess = scopeChanged && Boolean(employee.has_collection_access);
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   return (
     <AppDialog
@@ -198,10 +192,10 @@ export function EmployeeEditDialog({ employee, onClose }: Props) {
             {employee.has_collection_access ? (
               <p
                 role="status"
-                className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm"
+                className="bg-muted/50 rounded-lg border p-3 text-sm"
               >
                 {t(
-                  "This employee has ODK Collect access. Saving a change here revokes it, and they must scan a new access QR code before they can collect again. Forms already filled in on their device stay on the device until they are sent with new access.",
+                  "The employee keeps their existing ODK credential. The new establishment access applies when their device synchronizes.",
                 )}
               </p>
             ) : null}
@@ -298,50 +292,11 @@ export function EmployeeEditDialog({ employee, onClose }: Props) {
             type="button"
             loading={save.isPending}
             loadingLabel={t("Saving…")}
-            onClick={() => (revokesCollectAccess ? setConfirmRevoke(true) : save.mutate(false))}
+            onClick={() => save.mutate()}
           />
         </div>
       </div>
 
-      <AppDialog
-        open={confirmRevoke}
-        onOpenChange={setConfirmRevoke}
-        title={t("Revoke ODK Collect access?")}
-        description={t("The new province and establishment type access applies immediately.")}
-        size="sm"
-        footer={
-          <>
-            <CancelButton
-              type="button"
-              variant="secondary"
-              onClick={() => setConfirmRevoke(false)}
-              disabled={save.isPending}
-            />
-            <SaveButton
-              type="button"
-              label={t("Revoke and save")}
-              loading={save.isPending}
-              onClick={() => {
-                setConfirmRevoke(false);
-                save.mutate(true);
-              }}
-            />
-          </>
-        }
-      >
-        <div className="space-y-3 text-sm">
-          <p>
-            {t(
-              "This employee's collection access will be revoked before the new establishment access is saved. Their device keeps the forms it already downloaded.",
-            )}
-          </p>
-          <p className="text-muted-foreground">
-            {t(
-              "Forms filled in but not yet sent stay in ODK Collect on the device. They can be sent once the employee scans a new access QR code from their profile.",
-            )}
-          </p>
-        </div>
-      </AppDialog>
     </AppDialog>
   );
 }

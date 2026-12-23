@@ -112,6 +112,8 @@ export type GrantSummary = {
   checklist_name: string;
 };
 export type CollectorCredential = {
+  credential_id?: number;
+  can_revoke?: boolean;
   project_id: number;
   project_name?: string | null;
   remote_id: string;

@@ -211,6 +211,27 @@ class EntityBinding(models.Model):
         ]
 
 
+class CollectorCredential(models.Model):
+    """An ODK App User persists independently of its form assignments."""
+
+    user = models.ForeignKey(
+        "accounts.User", on_delete=models.PROTECT, related_name="collector_credentials"
+    )
+    provider = models.CharField(max_length=50, default="odk")
+    project_id = models.CharField(max_length=100)
+    remote_id = models.CharField(max_length=200)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "project_id", "remote_id"],
+                name="collection_remote_credential_unique",
+            )
+        ]
+
+
 class CollectorGrant(models.Model):
     user = models.ForeignKey(
         "accounts.User", on_delete=models.PROTECT, related_name="collector_grants"

@@ -1,7 +1,7 @@
 from django.contrib import admin
 from apps.establishments.admin import ReadOnlyAdmin
 
-from .models import CollectionSubmission, CollectorGrant, FormDeployment
+from .models import CollectionSubmission, CollectorCredential, CollectorGrant, FormDeployment
 from .models import ProvinceMapping, DistrictMapping
 from apps.core.admin import AuditFieldsAdminMixin
 
@@ -79,3 +79,11 @@ class CollectorGrantAdmin(ReadOnlyAdmin):
     list_filter = ("active",)
     search_fields = ("user__username", "remote_id")
     list_select_related = ("user", "deployment")
+
+
+@admin.register(CollectorCredential)
+class CollectorCredentialAdmin(ReadOnlyAdmin):
+    list_display = ("user", "project_id", "remote_id", "active", "created_at")
+    list_filter = ("provider", "active")
+    search_fields = ("user__username", "remote_id", "project_id")
+    list_select_related = ("user",)

@@ -26,8 +26,11 @@ def settings_payload(server_url, project_name="Mandi", *, autosend="off"):
             "server_url": server_url,
             # Collect downloads the newest published version at project open and
             # checks again periodically, so no manual "Get Blank Form" is needed.
-            "form_update_mode": "previously_downloaded",
+            "form_update_mode": "match_exactly",
             "periodic_form_updates_check": "every_fifteen_minutes",
+            # Inspectors can revisit unanswered prompts; Collect validates
+            # required answers and constraints before finalization.
+            "constraint_behavior": "on_finalize",
             "autosend": autosend,
         },
         "admin": {},
@@ -429,6 +432,28 @@ class OdkProvider:
             if not self._missing(exc):
                 raise
 
+    def discard_draft(self, deployment):
+        """Remove an unpublished draft while retaining the published form."""
+        try:
+            request(
+                "DELETE",
+                form_path(deployment.project_id, deployment.form_id) + "/draft",
+            )
+        except CollectionError as exc:
+            if not self._missing(exc):
+                raise
+
+    def form_version_xlsform(self, deployment, version):
+        """Download a published XLSForm version from Central."""
+        identity = str(version or "___")
+        path = (
+            form_path(deployment.project_id, deployment.form_id)
+            + "/versions/"
+            + quote(identity, safe="")
+            + ".xlsx"
+        )
+        return request("GET", path).content
+
     def submissions(self, deployment):
         path = (
             form_path(deployment.project_id, deployment.form_id)
@@ -500,12 +525,15 @@ class OdkProvider:
             if not isinstance(item, dict):
                 continue
             version = str(item.get("version") or "")
-            if not version:
+            if not version and not item.get("publishedAt"):
                 continue
             versions.append(
                 {"version": version, "published_at": item.get("publishedAt")}
             )
-        versions.sort(key=lambda item: item["version"], reverse=True)
+        versions.sort(
+            key=lambda item: item.get("published_at") or item["version"],
+            reverse=True,
+        )
         return versions
 
     def create_collector(self, project_id, display_name):
@@ -517,17 +545,40 @@ class OdkProvider:
         return {"id": str(user["id"]), "token": user["token"]}
 
     def assign_scope(self, deployment, remote_id, user):
-        from .odk_access_scope import _base, assign_collector_scope
+        from .odk_access_scope import permitted_scope_keys
+        self.assign_scope_keys(deployment, remote_id, permitted_scope_keys(user))
+
+    def assign_scope_keys(self, deployment, remote_id, keys):
+        self._assign_actor_scope(
+            deployment, f"projects/{int(deployment.project_id)}/app-users/{int(remote_id)}", keys
+        )
+
+    def assign_public_link_scope_keys(self, deployment, remote_id, keys):
+        try:
+            self._assign_actor_scope(
+                deployment, form_path(deployment.project_id, deployment.form_id)
+                + f"/public-links/{quote(str(remote_id), safe='')}", keys
+            )
+        except CollectionError as exc:
+            if self._missing(exc):
+                link = self.get_public_link(deployment, remote_id)
+                if link is None or link.get("deletedAt") or not link.get("token"):
+                    return False
+            raise
+        return True
+
+    def _assign_actor_scope(self, deployment, actor_path, keys):
+        from .odk_access_scope import _base, set_actor_scope
         if not deployment.entity_list:
-            if user.has_establishment_restrictions and not user.is_superuser:
+            if keys is not None:
                 raise CollectionError("This form does not use a protected establishment Entity List.")
             return
         metadata = request("GET", _base(deployment.project_id, deployment.entity_list)).json()
         if metadata.get("accessFilter") is None and not metadata.get("ownerOnly"):
-            if user.has_establishment_restrictions and not user.is_superuser:
+            if keys is not None:
                 raise CollectionError("Configure Central Entity access before provisioning restricted users.")
             return
-        assign_collector_scope(deployment.project_id, deployment.entity_list, remote_id, user)
+        set_actor_scope(deployment.project_id, deployment.entity_list, actor_path, keys)
 
     def assign_collector(self, deployment, remote_id):
         request(
