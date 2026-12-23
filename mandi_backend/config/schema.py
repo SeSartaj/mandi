@@ -382,7 +382,7 @@ def openapi_document():
     route(
         "/employees/{pk}/collection-access/{credential_id}/qr/",
         "post",
-        "Replace a collector credential and return a new ODK Collect settings QR",
+        "Return the ODK Collect settings QR for an existing collector credential",
         {"type": "object"},
         {
             "type": "object",

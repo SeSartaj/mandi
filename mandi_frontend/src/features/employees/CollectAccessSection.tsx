@@ -331,7 +331,7 @@ export function CollectAccessSection({
       setWebFormError(null);
       setAdded([]);
       setUnchanged([]);
-      notify.success(t("New QR code generated."));
+      notify.success(t("QR code ready."));
       client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
       client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
     },
@@ -832,7 +832,7 @@ export function CollectAccessSection({
                         }}
                       >
                         <QrCode />
-                        {t("New QR code")}
+                        {t("Show QR code")}
                       </Button>
                     ) : null}
                     {credential.can_revoke && credential.credential_id ? (
@@ -845,7 +845,7 @@ export function CollectAccessSection({
               ))}
             </div>
             <p className="text-muted-foreground text-xs">
-              {t("Generate a new QR code to connect another device or after the previous QR was lost.")}
+              {t("Show the QR code to connect a device. Existing devices stay connected.")}
             </p>
             <p className="text-muted-foreground text-xs">
               {t("On existing Collect devices, use Exactly match server in Form management to download newly assigned checklists automatically.")}
@@ -856,9 +856,9 @@ export function CollectAccessSection({
         <Dialog open={Boolean(reissueCredential)} onOpenChange={(open) => { if (!open && !reissue.isPending) setReissueCredential(null); }}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{t("Generate new QR code?")}</DialogTitle>
+              <DialogTitle>{t("ODK Collect QR code")}</DialogTitle>
               <DialogDescription>
-                {t("This replaces the project credential and disconnects any device using the old QR code. The employee must scan the new QR code to reconnect.")}
+                {t("Existing devices stay connected. Scan this QR code on the device you want to connect to this project.")}
               </DialogDescription>
             </DialogHeader>
             <p className="text-sm font-medium">{reissueCredential && projectName(reissueCredential.project_id)}</p>
@@ -908,7 +908,7 @@ export function CollectAccessSection({
                   }
                 }}
               >
-                {reissue.isPending ? t("Applying…") : t("Generate new QR code")}
+                {reissue.isPending ? t("Loading…") : t("Show QR code")}
               </Button>
             </DialogFooter>
           </DialogContent>

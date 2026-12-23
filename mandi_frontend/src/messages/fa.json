@@ -1066,5 +1066,10 @@
   "Generate new QR code?": "QR جدید ساخته شود؟",
   "This replaces the project credential and disconnects any device using the old QR code. The employee must scan the new QR code to reconnect.": "این اعتبارنامۀ پروژه را جایگزین می‌کند و هر دستگاهی که از QR قدیمی استفاده می‌کند قطع می‌شود. کارمند باید برای اتصال دوباره QR جدید را اسکن کند.",
   "Generate new QR code": "ساختن QR جدید",
-  "Generate a new QR code to connect another device or after the previous QR was lost.": "برای اتصال دستگاه دیگر یا پس از گم‌شدن QR قبلی، QR جدید بسازید."
+  "Generate a new QR code to connect another device or after the previous QR was lost.": "برای اتصال دستگاه دیگر یا پس از گم‌شدن QR قبلی، QR جدید بسازید.",
+  "Show QR code": "نمایش QR",
+  "QR code ready.": "QR آماده است.",
+  "ODK Collect QR code": "QR کد ODK Collect",
+  "Show the QR code to connect a device. Existing devices stay connected.": "برای اتصال دستگاه، QR را نمایش دهید. دستگاه‌های موجود متصل می‌مانند.",
+  "Existing devices stay connected. Scan this QR code on the device you want to connect to this project.": "دستگاه‌های موجود متصل می‌مانند. این QR را در دستگاهی که می‌خواهید به این پروژه وصل شود اسکن کنید."
 }

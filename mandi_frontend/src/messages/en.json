@@ -496,5 +496,10 @@
   "Generate new QR code?": "Generate new QR code?",
   "This replaces the project credential and disconnects any device using the old QR code. The employee must scan the new QR code to reconnect.": "This replaces the project credential and disconnects any device using the old QR code. The employee must scan the new QR code to reconnect.",
   "Generate new QR code": "Generate new QR code",
-  "Generate a new QR code to connect another device or after the previous QR was lost.": "Generate a new QR code to connect another device or after the previous QR was lost."
+  "Generate a new QR code to connect another device or after the previous QR was lost.": "Generate a new QR code to connect another device or after the previous QR was lost.",
+  "Show QR code": "Show QR code",
+  "QR code ready.": "QR code ready.",
+  "ODK Collect QR code": "ODK Collect QR code",
+  "Show the QR code to connect a device. Existing devices stay connected.": "Show the QR code to connect a device. Existing devices stay connected.",
+  "Existing devices stay connected. Scan this QR code on the device you want to connect to this project.": "Existing devices stay connected. Scan this QR code on the device you want to connect to this project."
 }

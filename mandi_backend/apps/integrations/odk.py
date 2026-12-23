@@ -544,6 +544,20 @@ class OdkProvider:
         ).json()
         return {"id": str(user["id"]), "token": user["token"]}
 
+    def collector_token(self, project_id, remote_id):
+        """Return the current App User token without rotating the credential."""
+        users = request("GET", f"projects/{int(project_id)}/app-users").json()
+        for user in users if isinstance(users, list) else []:
+            if str(user.get("id")) != str(remote_id) or user.get("deletedAt"):
+                continue
+            token = str(user.get("token") or "")
+            if token:
+                return token
+        raise CollectionError(
+            "ODK Central no longer has this credential. Revoke it and assign "
+            "the checklist again to create a new one."
+        )
+
     def assign_scope(self, deployment, remote_id, user):
         from .odk_access_scope import permitted_scope_keys
         self.assign_scope_keys(deployment, remote_id, permitted_scope_keys(user))

@@ -318,7 +318,7 @@ class CollectorCredentialQr(APIView):
             user_id=pk,
         )
         try:
-            result = collection.reissue_credential(
+            result = collection.credential_qr(
                 request.user,
                 credential,
                 autosend=values["autosend"],

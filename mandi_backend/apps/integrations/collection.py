@@ -833,8 +833,8 @@ def revoke_credential(actor, credential):
 
 
 @transaction.atomic
-def reissue_credential(actor, credential, *, autosend="off", platform="android"):
-    """Replace the Central App User behind a credential and return a new QR."""
+def credential_qr(actor, credential, *, autosend="off", platform="android"):
+    """Return the current ODK Collect settings QR without rotating the credential."""
     require(actor, "accounts.change_user")
     from apps.accounts.services import employee_within_scope
 
@@ -844,10 +844,6 @@ def reissue_credential(actor, credential, *, autosend="off", platform="android")
     credential.refresh_from_db()
     if not credential.active:
         raise ValidationError("This ODK credential has been revoked.")
-    if not user.is_active:
-        raise ValidationError(
-            "Activate the employee before creating collection access."
-        )
     grants = list(CollectorGrant.objects.filter(
         user=user, active=True, remote_id=credential.remote_id,
         deployment__provider=credential.provider,
@@ -856,43 +852,12 @@ def reissue_credential(actor, credential, *, autosend="off", platform="android")
     for grant in grants:
         require_checklist_access(actor, grant.deployment.checklist_id)
     adapter = provider(credential.provider)
-    old_remote_id = credential.remote_id
-    remote = adapter.create_collector(
-        credential.project_id, user.display_name or user.username
-    )
-    new_remote_id = str(remote["id"])
-    undo = [(adapter.delete_collector, credential.project_id, new_remote_id)]
-    try:
-        for grant in grants:
-            adapter.assign_scope(grant.deployment, new_remote_id, user)
-        for grant in grants:
-            undo.append((adapter.unassign_collector, grant.deployment, new_remote_id))
-            adapter.assign_collector(grant.deployment, new_remote_id)
-        adapter.delete_collector(credential.project_id, old_remote_id)
-        if grants:
-            CollectorGrant.objects.filter(
-                pk__in=[grant.pk for grant in grants]
-            ).update(remote_id=new_remote_id)
-        credential.remote_id = new_remote_id
-        credential.save(update_fields=["remote_id"])
-    except Exception as exc:
-        rollback_failed = False
-        for operation, *args in reversed(undo):
-            try:
-                operation(*args)
-            except CollectionError:
-                rollback_failed = True
-        if rollback_failed:
-            raise CollectionError(
-                "Could not confirm cleanup of the replaced ODK credential. Check "
-                "this employee's Central access before retrying."
-            ) from exc
-        raise
+    token = adapter.collector_token(credential.project_id, credential.remote_id)
     return {
         "project_id": int(credential.project_id),
-        "remote_id": new_remote_id,
+        "remote_id": credential.remote_id,
         **adapter.collector_configuration(
-            credential.project_id, remote["token"], autosend=autosend, platform=platform
+            credential.project_id, token, autosend=autosend, platform=platform
         ),
         "checklists": [_grant_summary(grant) for grant in grants],
     }
