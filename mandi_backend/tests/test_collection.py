@@ -12,7 +12,7 @@ from apps.accounts.services import update_employee
 from apps.establishments.models import Establishment, EstablishmentType
 from apps.inspections.models import Checklist
 from apps.inspections.services import deploy_checklist
-from apps.integrations.collection import StructureConflict, provision, revoke, sync, undo_deployment
+from apps.integrations.collection import StructureConflict, provision, reissue_credential, revoke, sync, undo_deployment
 from apps.integrations.models import (
     CollectionSubmission,
     CollectorCredential,
@@ -533,6 +533,97 @@ class CollectionWorkflowTests(TestCase):
         provider.return_value.assign_collector.assert_not_called()
         provider.return_value.delete_collector.assert_called_once_with("1", "124")
         self.assertFalse(CollectorGrant.objects.filter(user=self.collector, active=True).exists())
+
+    @patch("apps.integrations.collection.provider")
+    def test_reissue_credential_rotates_collector_and_returns_qr(self, provider):
+        credential = CollectorCredential.objects.create(
+            user=self.collector, provider="odk", project_id="1", remote_id="123"
+        )
+        provider.return_value.create_collector.return_value = {
+            "id": "124",
+            "token": "fresh-token",
+        }
+        provider.return_value.collector_configuration.return_value = {
+            "server_url": "https://collect.test/v1/key/fresh-token/projects/1",
+            "qr": "data:image/png;base64,qr",
+            "message": "Scan this QR.",
+        }
+
+        result = reissue_credential(
+            self.admin, credential, autosend="wifi_only", platform="ios"
+        )
+
+        provider.return_value.assign_scope.assert_called_once_with(
+            self.deployment, "124", self.collector
+        )
+        provider.return_value.assign_collector.assert_called_once_with(
+            self.deployment, "124"
+        )
+        provider.return_value.delete_collector.assert_called_once_with("1", "123")
+        provider.return_value.collector_configuration.assert_called_once_with(
+            "1", "fresh-token", autosend="wifi_only", platform="ios"
+        )
+        self.assertEqual(result["project_id"], 1)
+        self.assertEqual(result["remote_id"], "124")
+        self.assertEqual(result["qr"], "data:image/png;base64,qr")
+        self.assertEqual(len(result["checklists"]), 1)
+        credential.refresh_from_db()
+        self.grant.refresh_from_db()
+        self.assertEqual(credential.remote_id, "124")
+        self.assertEqual(self.grant.remote_id, "124")
+
+    @patch("apps.integrations.collection.provider")
+    def test_failed_reissue_keeps_existing_credential(self, provider):
+        credential = CollectorCredential.objects.create(
+            user=self.collector, provider="odk", project_id="1", remote_id="123"
+        )
+        provider.return_value.create_collector.return_value = {
+            "id": "124",
+            "token": "fresh-token",
+        }
+        provider.return_value.assign_collector.side_effect = CollectionError("offline")
+
+        with self.assertRaises(CollectionError):
+            reissue_credential(self.admin, credential)
+
+        provider.return_value.delete_collector.assert_called_once_with("1", "124")
+        credential.refresh_from_db()
+        self.grant.refresh_from_db()
+        self.assertEqual(credential.remote_id, "123")
+        self.assertEqual(self.grant.remote_id, "123")
+        self.assertTrue(credential.active)
+        self.assertTrue(self.grant.active)
+
+    @patch("apps.integrations.collection.provider")
+    def test_reissue_qr_api_returns_new_credential(self, provider):
+        credential = CollectorCredential.objects.create(
+            user=self.collector, provider="odk", project_id="1", remote_id="123"
+        )
+        provider.return_value.create_collector.return_value = {
+            "id": "124",
+            "token": "fresh-token",
+        }
+        provider.return_value.collector_configuration.return_value = {
+            "server_url": "https://collect.test/v1/key/fresh-token/projects/1",
+            "qr": "data:image/png;base64,qr",
+        }
+        url = (
+            f"/api/v1/employees/{self.collector.pk}/collection-access/"
+            f"{credential.pk}/qr/"
+        )
+
+        response = self.client.post(
+            url, {"platform": "ios", "autosend": "wifi_only"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertEqual(response.data["remote_id"], "124")
+        self.assertEqual(response.data["qr"], "data:image/png;base64,qr")
+
+        invalid = self.client.post(url, {"platform": "desktop"}, format="json")
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("platform", invalid.data)
 
     @patch("apps.integrations.collection.provider")
     def test_one_credential_can_cover_multiple_checklists_in_a_project(self, provider):

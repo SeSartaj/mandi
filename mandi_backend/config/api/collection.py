@@ -301,6 +301,36 @@ class CollectionSubmissionActivity(APIView):
         return Response(submission_activity(submission))
 
 
+class CollectorCredentialQr(APIView):
+    def post(self, request, pk, credential_id):
+        require(request.user, "accounts.change_user")
+
+        class Input(serializers.Serializer):
+            autosend = serializers.ChoiceField(choices=odk.AUTOSEND_MODES, default="off")
+            platform = serializers.ChoiceField(
+                choices=odk.COLLECT_PLATFORMS, default="android"
+            )
+
+        values = validated(Input, request.data)
+        credential = get_object_or_404(
+            CollectorCredential.objects.select_related("user"),
+            pk=credential_id,
+            user_id=pk,
+        )
+        try:
+            result = collection.reissue_credential(
+                request.user,
+                credential,
+                autosend=values["autosend"],
+                platform=values["platform"],
+            )
+        except CollectionError as exc:
+            raise ValidationError(str(exc)) from exc
+        response = Response(result)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
 class CollectorAccess(APIView):
     def get(self, request, pk):
         from django.contrib.auth import get_user_model

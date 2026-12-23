@@ -259,6 +259,9 @@ export function CollectAccessSection({
   const [webFormError, setWebFormError] = useState<string | null>(null);
   const [qrLink, setQrLink] = useState<WebFormLinkEntry | null>(null);
   const [revokingCredential, setRevokingCredential] = useState<CollectorCredential | null>(null);
+  const [reissueCredential, setReissueCredential] = useState<CollectorCredential | null>(null);
+  const [reissuePlatform, setReissuePlatform] = useState("android");
+  const [reissueAutosend, setReissueAutosend] = useState("off");
   const [added, setAdded] = useState<GrantSummary[]>([]);
   const [unchanged, setUnchanged] = useState<GrantSummary[]>([]);
   const [restrictChecklistAccess, setRestrictChecklistAccess] = useState(
@@ -307,6 +310,34 @@ export function CollectAccessSection({
     onError: (error) =>
       notify.error(t("Could not complete the action."), {
         description: errorMessage(error),
+      }),
+  });
+
+  const reissue = useMutation({
+    mutationFn: (target: {
+      credential_id: number;
+      platform: string;
+      autosend: string;
+    }) =>
+      api.post<NewCollectorCredential>(
+        `/employees/${employee.id}/collection-access/${target.credential_id}/qr/`,
+        { platform: target.platform, autosend: target.autosend },
+      ),
+    onSuccess: (response) => {
+      setReissueCredential(null);
+      setNewCredentials([response.data]);
+      setNewWebLinks([]);
+      setNewPortal(null);
+      setWebFormError(null);
+      setAdded([]);
+      setUnchanged([]);
+      notify.success(t("New QR code generated."));
+      client.invalidateQueries({ queryKey: ["collector-access", employee.id] });
+      client.invalidateQueries({ queryKey: ["employee", String(employee.id)] });
+    },
+    onError: (requestError) =>
+      notify.error(t("Could not complete the action."), {
+        description: errorMessage(requestError),
       }),
   });
 
@@ -375,7 +406,7 @@ export function CollectAccessSection({
     return active;
   }, [webLinks.data]);
   const error =
-    grants.error ?? revoke.error ?? webLinks.error ?? portal.error ?? createLink.error;
+    grants.error ?? revoke.error ?? reissue.error ?? webLinks.error ?? portal.error ?? createLink.error;
 
   const applyAccess = useMutation({
     mutationFn: async () => {
@@ -783,19 +814,105 @@ export function CollectAccessSection({
                       {t("{{count}} assigned checklists", { count: credential.checklists.length })}
                     </p>
                   </div>
-                  {credential.can_revoke && credential.credential_id ? (
-                    <Button size="sm" variant="outline" disabled={revoke.isPending || applyAccess.isPending} onClick={() => setRevokingCredential(credential)}>
-                      {t("Revoke credential")}
-                    </Button>
-                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {credential.credential_id ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          revoke.isPending ||
+                          reissue.isPending ||
+                          applyAccess.isPending ||
+                          !employee.is_active
+                        }
+                        onClick={() => {
+                          setReissueCredential(credential);
+                          setReissuePlatform("android");
+                          setReissueAutosend("off");
+                        }}
+                      >
+                        <QrCode />
+                        {t("New QR code")}
+                      </Button>
+                    ) : null}
+                    {credential.can_revoke && credential.credential_id ? (
+                      <Button size="sm" variant="outline" disabled={revoke.isPending || applyAccess.isPending} onClick={() => setRevokingCredential(credential)}>
+                        {t("Revoke credential")}
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               ))}
             </div>
+            <p className="text-muted-foreground text-xs">
+              {t("Generate a new QR code to connect another device or after the previous QR was lost.")}
+            </p>
             <p className="text-muted-foreground text-xs">
               {t("On existing Collect devices, use Exactly match server in Form management to download newly assigned checklists automatically.")}
             </p>
           </section>
         ) : null}
+
+        <Dialog open={Boolean(reissueCredential)} onOpenChange={(open) => { if (!open && !reissue.isPending) setReissueCredential(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t("Generate new QR code?")}</DialogTitle>
+              <DialogDescription>
+                {t("This replaces the project credential and disconnects any device using the old QR code. The employee must scan the new QR code to reconnect.")}
+              </DialogDescription>
+            </DialogHeader>
+            <p className="text-sm font-medium">{reissueCredential && projectName(reissueCredential.project_id)}</p>
+            <div className="space-y-3">
+              <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                {t("Collector app")}
+                <select
+                  className="bg-background rounded-md border px-3 py-2 text-sm"
+                  disabled={reissue.isPending}
+                  value={reissuePlatform}
+                  onChange={(event) => setReissuePlatform(event.target.value)}
+                >
+                  <option value="android">{t("Android (ODK Collect)")}</option>
+                  <option value="ios">{t("iPhone (GIC Collect)")}</option>
+                </select>
+              </label>
+              <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                {t("Submission sending")}
+                <select
+                  className="bg-background rounded-md border px-3 py-2 text-sm"
+                  disabled={reissue.isPending}
+                  value={reissueAutosend}
+                  onChange={(event) => setReissueAutosend(event.target.value)}
+                >
+                  {AUTOSEND_OPTIONS.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {t(label)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <DialogFooter>
+              <Button variant="secondary" disabled={reissue.isPending} onClick={() => setReissueCredential(null)}>
+                {t("Cancel")}
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={reissue.isPending || !reissueCredential?.credential_id}
+                onClick={() => {
+                  if (reissueCredential?.credential_id) {
+                    reissue.mutate({
+                      credential_id: reissueCredential.credential_id,
+                      platform: reissuePlatform,
+                      autosend: reissueAutosend,
+                    });
+                  }
+                }}
+              >
+                {reissue.isPending ? t("Applying…") : t("Generate new QR code")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <Dialog open={Boolean(revokingCredential)} onOpenChange={(open) => { if (!open && !revoke.isPending) setRevokingCredential(null); }}>
           <DialogContent>

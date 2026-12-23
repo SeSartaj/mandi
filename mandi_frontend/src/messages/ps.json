@@ -1060,5 +1060,11 @@
   "Revoke credential": "اعتبار لغوه کړئ",
   "On existing Collect devices, use Exactly match server in Form management to download newly assigned checklists automatically.": "په موجودو Collect وسیلو کې د فورمونو په مدیریت کې Exactly match server وټاکئ، څو نوي ټاکل شوي چک لېستونه په اوتومات ډول ښکته شي.",
   "Revoke ODK credential?": "د ODK اعتبار لغوه شي؟",
-  "This disconnects the employee from all checklists in this project. Use this only to retire a credential, for example after a device is lost. A new QR code is required to reconnect.": "دا کار د دې پروژې ټولو چک لېستونو ته د کارکوونکي لاسرسی پرې کوي. یوازې د اعتبار د لغوه کولو لپاره یې وکاروئ، لکه د وسیلې د ورکېدو پر مهال. د بیا اتصال لپاره نوی QR اړین دی."
+  "This disconnects the employee from all checklists in this project. Use this only to retire a credential, for example after a device is lost. A new QR code is required to reconnect.": "دا کار د دې پروژې ټولو چک لېستونو ته د کارکوونکي لاسرسی پرې کوي. یوازې د اعتبار د لغوه کولو لپاره یې وکاروئ، لکه د وسیلې د ورکېدو پر مهال. د بیا اتصال لپاره نوی QR اړین دی.",
+  "New QR code": "نوی QR",
+  "New QR code generated.": "نوی QR جوړ شو.",
+  "Generate new QR code?": "نوی QR جوړ شي؟",
+  "This replaces the project credential and disconnects any device using the old QR code. The employee must scan the new QR code to reconnect.": "دا د پروژې اعتبار بدلوي او هغه وسیله پرې کوي چې زوړ QR کاروي. کارکوونکی باید د بیا اتصال لپاره نوی QR سکین کړي.",
+  "Generate new QR code": "نوی QR جوړ کړئ",
+  "Generate a new QR code to connect another device or after the previous QR was lost.": "د بلې وسیلې د اتصال لپاره یا د پخواني QR له ورکېدو وروسته نوی QR جوړ کړئ."
 }

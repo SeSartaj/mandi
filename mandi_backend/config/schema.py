@@ -380,6 +380,19 @@ def openapi_document():
         code=204,
     )
     route(
+        "/employees/{pk}/collection-access/{credential_id}/qr/",
+        "post",
+        "Replace a collector credential and return a new ODK Collect settings QR",
+        {"type": "object"},
+        {
+            "type": "object",
+            "properties": {
+                "platform": {"type": "string"},
+                "autosend": {"type": "string"},
+            },
+        },
+    )
+    route(
         "/integrations/collection/sync/",
         "post",
         "Import provider submissions into the local submissions list",

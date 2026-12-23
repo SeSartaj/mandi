@@ -490,5 +490,11 @@
   "Revoke credential": "Revoke credential",
   "On existing Collect devices, use Exactly match server in Form management to download newly assigned checklists automatically.": "On existing Collect devices, use Exactly match server in Form management to download newly assigned checklists automatically.",
   "Revoke ODK credential?": "Revoke ODK credential?",
-  "This disconnects the employee from all checklists in this project. Use this only to retire a credential, for example after a device is lost. A new QR code is required to reconnect.": "This disconnects the employee from all checklists in this project. Use this only to retire a credential, for example after a device is lost. A new QR code is required to reconnect."
+  "This disconnects the employee from all checklists in this project. Use this only to retire a credential, for example after a device is lost. A new QR code is required to reconnect.": "This disconnects the employee from all checklists in this project. Use this only to retire a credential, for example after a device is lost. A new QR code is required to reconnect.",
+  "New QR code": "New QR code",
+  "New QR code generated.": "New QR code generated.",
+  "Generate new QR code?": "Generate new QR code?",
+  "This replaces the project credential and disconnects any device using the old QR code. The employee must scan the new QR code to reconnect.": "This replaces the project credential and disconnects any device using the old QR code. The employee must scan the new QR code to reconnect.",
+  "Generate new QR code": "Generate new QR code",
+  "Generate a new QR code to connect another device or after the previous QR was lost.": "Generate a new QR code to connect another device or after the previous QR was lost."
 }
